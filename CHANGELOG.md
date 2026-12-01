@@ -60,8 +60,9 @@ súborov sedí bajt po bajte, `Cargo.lock` cargo vyriešil nanovo (rovnakých
 WebAssembly pre prehliadač v mobile, Cloudflare Pages, živý sync, prihlásenie.
 Podrobnosti sú v commit správach.
 
-Testy: Rust testy pullov 180 prešli (aj nové testy poznámok), `npm test` 61, tsc
-čisté, `vite build` aj `--mode web` prešli. Celý `cargo test` beží - výsledok v ďalšom commite.
+Testy: `cargo test` 1645 prešlo (4 ignorované, ako doteraz; 6 nových testov
+poznámok), `cargo check` pre WebAssembly (mobil) čisté, `npm test` 61, tsc čisté,
+`vite build` aj `--mode web` prešli.
 
 ## 2.117.0 - TIQR v prehliadači a v mobile
 

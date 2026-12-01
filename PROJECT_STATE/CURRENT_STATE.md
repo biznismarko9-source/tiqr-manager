@@ -2685,7 +2685,10 @@ everywhere, Scrape codes, the phone build.** Three lines of work on top of
   `lib/pullStatus.ts` so the list and the page read one source. Received
   pulls keep `PullReceivedFormModal` (no detail page) and gained Notes there.
 * **Notes.** Migration **049** adds `notes` to `pulls` and `pulls_received`
-  (the next migration is **050**; the database.rs canary is 49). `PullInput`/
+  (the next migration is **050**). There are TWO hardcoded migration-count
+  canaries and both say 49 now: `commands/database.rs` (fresh per-account
+  file) and `diag.rs`'s report test ("Schema: 49 migrations") - the second
+  one is easy to miss, it only fails in the full `cargo test`. `PullInput`/
   `PullEditInput`/received inputs take it with `#[serde(default)]`;
   `pulls::clean_notes` stores whitespace-only as NULL. New Pull's last column,
   headed "Notes" since 2.45.0, always wrote `more_info` - it is "More info"
@@ -2697,6 +2700,8 @@ everywhere, Scrape codes, the phone build.** Three lines of work on top of
   `NotesBlock` (ui.tsx) is the detail-page block - Pull Detail, Order Detail,
   and Sale Detail, which showed no note before. `SaleGroup` gained `notes`
   (`MAX(NULLIF(TRIM(s.notes),''))`) and `noteCount` (distinct non-blank).
+* **Tests:** `cargo test` 1645 passed (4 ignored), `cargo check --target
+  wasm32-unknown-unknown` clean, `npm test` 61, tsc, both vite builds.
 * **Checked** with a preview of the real pages over a fake `invoke`
   (`.preview/`, removed afterwards): Pull Detail light and dark, the edit
   form, a list click, a deleted pull, New Pull at 1280/1600/1960 px (date and
