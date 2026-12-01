@@ -30,8 +30,9 @@ no server of TIQR's own, the server is just one more computer of marko's.
 
 ## Version
 
-(2.118.0 is in progress and unreleased - see "Current focus"; the files
-below still read 2.117.0 until it is cut.)
+**2.118.0** (released 2026-12-01 straight from a cloud session - see
+"Current focus"). The paragraph below was written for 2.117.0 and still
+describes where the number lives.
 
 **2.117.0**, consistent across `package.json`, `src-tauri/tauri.conf.json`,
 `src-tauri/Cargo.toml`, and - in the release zip, no longer in the
@@ -2659,9 +2660,19 @@ itself before this release and still is not.
 
 ## Current focus / most recent work
 
-**2.118.0 (unreleased; files still say 2.117.0) - Pull Detail, notes
-everywhere, Scrape codes, the phone build.** Three lines of work on top of
+**2.118.0 - Pull Detail, notes everywhere, Scrape codes, the phone build**
+(report: `history/REDESIGN-2.118.0-REPORT.md`). Three lines of work on top of
 2.117.0, merged on `claude/determined-wright-x0odap`:
+
+* **How it was released (new).** marko, 2026-12-01: "vzdy mi posielaj tieto
+  zip files + rovno rob update na githube". So the session itself did what
+  `release.ps1` does - a commit on main whose tree is the branch's, tag
+  `v2.118.0`, push - after a manual "Run workflow" test build of the branch
+  passed, and still sent the usual zip. The zip's `release.ps1` was REWRITTEN
+  from RELEASE.md's description (the real one only ever lived in the zips,
+  never in git, and the link to the last zip needs a claude.ai login): it
+  stops with "already on GitHub" when main already holds the folder's
+  contents, so running the .bat after the session published is harmless.
 
 * **Where the code lives.** The phone build (`5bbade6`..`5a35781`) and Scrape
   codes (`2a21a51`) are on `claude/sync-crash-on-startup-yf8xtc`. Scrape codes

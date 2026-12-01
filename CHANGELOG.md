@@ -16,11 +16,13 @@ backfilled here, consistent with this file's own existing policy below;
 read the matching `REDESIGN-X.Y.Z-REPORT.md`/`*-REPORT.md` for any of
 those directly.)
 
-## 2.118.0 (nevydané) - Detail pullu, poznámky všade, Scrape codes, TIQR v mobile
+## 2.118.0 - Detail pullu, poznámky všade, Scrape codes, TIQR v mobile
 
-Verzia v súboroch je stále 2.117.0, zip ani tag sa ešte nerobil. Patria sem
-tri veci z vetiev `claude/sync-crash-on-startup-yf8xtc` a
-`claude/determined-wright-x0odap`.
+Report: `history/REDESIGN-2.118.0-REPORT.md`. Patria sem tri veci z vetiev
+`claude/sync-crash-on-startup-yf8xtc` a `claude/determined-wright-x0odap`.
+Prvé vydanie, ktoré Claude dal na GitHub sám (commit na main + tag), na
+marka želanie: „vzdy mi posielaj tieto zip files + rovno rob update na
+githube".
 
 **Detail pullu** (`src/pages/PullDetail.tsx`, `/pulls/:id`). marko: „ked si
 to preklikes, vyzera to takto, chcel by som to zmenit tak ako je napriklad v
