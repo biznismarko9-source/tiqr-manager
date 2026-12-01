@@ -280,6 +280,19 @@ macro_rules! tiqr_commands {
             commands::mail::get_mail_overview,
             // 2.109.0: settings that live inside Mail itself - its own
             // rules, sender list and Gmail filter.
+            // 2.118.0: Scrape codes - presale codes out of mailboxes over IMAP.
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::list_scrape_mailboxes,
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::save_scrape_mailbox,
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::delete_scrape_mailbox,
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::test_scrape_mailbox,
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::scrape_codes,
+            #[cfg(not(target_arch = "wasm32"))]
+            commands::code_scrape::cancel_code_scrape,
             commands::mail::list_mail_rules,
             commands::mail::save_mail_rule,
             commands::mail::delete_mail_rule,

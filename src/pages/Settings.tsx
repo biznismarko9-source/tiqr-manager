@@ -41,6 +41,7 @@ import { readAutoSyncLog } from "../lib/autoSyncLog";
 import { PREFERRED_CURRENCIES, savePreferredCurrency, usePreferredCurrency } from "../lib/preferredCurrency";
 import { addDoc, collection, getDocs, limit, orderBy, query, serverTimestamp } from "firebase/firestore";
 import { LiveSyncCard } from "../components/LiveSyncCard";
+import { ScrapeMailboxesCard } from "../components/ScrapeMailboxes";
 import { onLiveSync } from "../lib/liveSync";
 import { auth, db } from "../lib/firebase";
 import {
@@ -118,7 +119,7 @@ const SECTIONS = [
     // 2.2.9: re-worded from "...for AI-assisted price reading" - marko's own
     // request, since the same key now powers (or will power) more than one
     // AI feature - see AnthropicApiKeyCard's own doc comment below.
-    description: "Google Sheets, and your Anthropic API key.",
+    description: "Google Sheets, Scrape codes mailboxes and your Anthropic API key.",
     icon: IconLink,
   },
   // 2.0.76: desktop/mobile-push alerts for the same 4 things the Dashboard's
@@ -1895,6 +1896,13 @@ export default function Settings() {
               <SettingsGroup title="Discord" hint="Optional. Post alerts into Discord channels.">
                 <DiscordCard />
               </SettingsGroup>
+
+              {/* 2.118.0: the mailboxes Scrape codes reads presale codes from. */}
+              {!IS_PHONE && (
+                <SettingsGroup title="Scrape codes" hint="Mailboxes TIQR reads presale codes from - read only, over IMAP.">
+                  <ScrapeMailboxesCard />
+                </SettingsGroup>
+              )}
 
               {/* 2.117.0: this TIQR's screens in a browser - on for the
                   computer that stays on (the server), off everywhere else.

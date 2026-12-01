@@ -118,6 +118,14 @@ jsonwebtoken = "9"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 tokio = { version = "1", features = ["net", "sync", "time", "rt"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# 2.118.0: Scrape codes (commands/code_scrape.rs) - presale codes read out of
+# mailboxes over IMAP, read-only. async-imap is the IMAP client Delta Chat
+# uses with every provider; the connection is TLS through rustls with the
+# system's certificates, as reqwest's already is; mail-parser reads the mail.
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+rustls-platform-verifier = "0.7"
+mail-parser = "0.11"
 
 # 2.118.0: TIQR in a phone's browser. `tauri` there is shim/ (lib.rs:
 # `extern crate tiqr_tauri_shim as tauri`); SQLite is rusqlite's own build for
@@ -138,6 +146,8 @@ sqlite-wasm-rs = { version = "0.6", features = ["wasm-bindgen"] }
 sqlite-wasm-vfs = { version = "0.3", features = ["sahpool"] }
 
 [dev-dependencies]
+# 2.118.0: Scrape codes' tests talk to a scripted IMAP server (code_scrape.rs).
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util"] }
 # 2.117.0: Tauri's mock runtime - web_access.rs's tests hand a command to a
 # window the same way a browser request does, without a real window.
 tauri = { version = "2", features = ["test"] }

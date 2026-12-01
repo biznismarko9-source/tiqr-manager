@@ -3753,7 +3753,10 @@ mod tests {
     fn only_mail_that_could_become_a_record_has_its_body_read_on_arrival() {
         use base64::Engine;
         let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("Thanks!\nTotal paid 240,00 EUR\nSee you");
-        let ms = now().timestamp_millis().to_string();
+        // Fresh by the real clock, which is what `fetch_batch` asks
+        // `wants_body` by - this suite's fixed `now()` stopped being "the
+        // last 14 days" two weeks after it was written.
+        let ms = Utc::now().timestamp_millis().to_string();
         let full_calls = Arc::new(AtomicU64::new(0));
         let counter = full_calls.clone();
         let gmail = FakeGmail::start(move |target| {

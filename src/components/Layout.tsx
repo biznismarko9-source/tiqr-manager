@@ -19,6 +19,7 @@ import {
   IconUsers,
   IconWallet,
   IconMail,
+  IconSearch,
 } from "./icons";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { ConfirmDialog, Spinner } from "./ui";
@@ -127,6 +128,9 @@ const NAV_GROUPS: NavItem[][] = [
   [
     // 2.100.0: Mail Intelligence - somewhere you GO to look at a list.
     { to: "/mail", label: "Mail", icon: IconMail },
+    // 2.118.0: presale codes out of mailboxes over IMAP - a computer's
+    // (a phone's browser cannot reach a mailbox), so not in the phone build.
+    ...(IS_PHONE ? [] : [{ to: "/codes", label: "Scrape codes", icon: IconSearch }]),
     // 2.61.0: Notes. The 2.51-2.57 spreadsheet is gone from the app; its
     // TABLES are deliberately still in the database (CURRENT_STATE 2.61.0).
     { to: "/notes", label: "Notes", icon: IconClipboard },
