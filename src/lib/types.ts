@@ -3534,3 +3534,79 @@ export interface MailOverview {
   byCategory: MailCategoryCount[];
   recent: MailMessageSummary[];
 }
+
+// 2.118.0: Scrape codes - presale codes out of mailboxes over IMAP
+// (src-tauri/src/commands/code_scrape.rs).
+export interface ScrapeMailbox {
+  id: string;
+  email: string;
+  host: string;
+  port: number;
+  hasPassword: boolean;
+}
+
+export interface ScrapeMailboxInput {
+  id?: string | null;
+  email: string;
+  host?: string | null;
+  port?: number | null;
+  /** Empty: an existing mailbox keeps its password. */
+  password?: string | null;
+}
+
+export interface ScrapeMailboxTest {
+  folder: string;
+  messages: number;
+}
+
+export interface ScrapeRequest {
+  mailboxIds: string[];
+  subject: string;
+  from: string;
+  beforeCode: string;
+  limit: number;
+  days: number;
+}
+
+export interface FoundCode {
+  code: string;
+  /** The rules are sure; when not, `context` is there to check it by. */
+  sure: boolean;
+  context: string;
+  mailbox: string;
+  to: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  /** How many of the mails read carry this same code. */
+  seenIn: number;
+}
+
+export interface MailWithoutCode {
+  mailbox: string;
+  to: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+}
+
+export interface ScrapeMailboxReport {
+  mailbox: string;
+  lookedAt: number;
+  read: number;
+  error: string | null;
+}
+
+export interface ScrapeOutcome {
+  codes: FoundCode[];
+  withoutCode: MailWithoutCode[];
+  mailboxes: ScrapeMailboxReport[];
+  cancelled: boolean;
+}
+
+export interface ScrapeProgress {
+  mailbox: string;
+  stage: "connecting" | "searching" | "looking" | "reading";
+  done: number;
+  total: number;
+}

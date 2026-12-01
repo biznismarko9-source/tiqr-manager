@@ -19,6 +19,7 @@ import {
   IconUsers,
   IconWallet,
   IconMail,
+  IconSearch,
 } from "./icons";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { ConfirmDialog, Spinner } from "./ui";
@@ -43,7 +44,7 @@ import { useAuth } from "../lib/auth";
 import { useTheme } from "../lib/theme";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { IS_WEB } from "../lib/platform";
+import { IS_PHONE, IS_WEB } from "../lib/platform";
 import type { MailSyncResult, ScanRunFinishedPayload } from "../lib/types";
 import { Tour } from "./Tour";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -127,6 +128,9 @@ const NAV_GROUPS: NavItem[][] = [
   [
     // 2.100.0: Mail Intelligence - somewhere you GO to look at a list.
     { to: "/mail", label: "Mail", icon: IconMail },
+    // 2.118.0: presale codes out of mailboxes over IMAP - a computer's
+    // (a phone's browser cannot reach a mailbox), so not in the phone build.
+    ...(IS_PHONE ? [] : [{ to: "/codes", label: "Scrape codes", icon: IconSearch }]),
     // 2.61.0: Notes. The 2.51-2.57 spreadsheet is gone from the app; its
     // TABLES are deliberately still in the database (CURRENT_STATE 2.61.0).
     { to: "/notes", label: "Notes", icon: IconClipboard },
@@ -246,13 +250,21 @@ export default function Layout() {
     const off = onLiveSync(setLive);
     // 2.117.0: in a browser, TIQR on the server is the computer - its own
     // window there runs live sync and the mail sharing, never a browser tab.
-    const stop = IS_WEB ? () => undefined : startLiveSync(uid);
+    // 2.118.0: TIQR on a phone is TIQR itself, and live sync is how its data
+    // gets there.
+    const stop = IS_WEB && !IS_PHONE ? () => undefined : startLiveSync(uid);
     // 2.115.0: beside it, in the same Firestore space - while both computers
     // run, one reads Gmail and sends the other the mail.
     const stopShare = IS_WEB ? () => undefined : startMailShare(uid);
     api
       .liveSyncStatus()
       .then((s) => {
+        // 2.118.0: a phone has no data but what live sync brings, so there
+        // it is simply on - nothing to offer or decide.
+        if (IS_PHONE) {
+          if (!s.enabled) setLiveSyncEnabled(uid, true).catch(quietly("Layout: live sync on for this phone"));
+          return;
+        }
         setLiveOffer(!s.decided);
         setLivePaused(s.pausedAfterRestore);
       })

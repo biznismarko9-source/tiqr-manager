@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Tauri expects a fixed port and strict port usage during dev.
@@ -21,6 +23,15 @@ const WEB_MODULES = [
   { find: /^@tauri-apps\/plugin-updater$/, replacement: web("updater") },
   { find: /^@tauri-apps\/plugin-deep-link$/, replacement: web("deepLink") },
 ];
+
+// 2.118.0: `npm run build:phone` makes TIQR itself for a phone's browser - the
+// computer's Rust built for it runs in a worker of the page (src/phone), so
+// commands and events go there instead of to a server. The rest is the web
+// build's: a browser tab, links in a new tab, no file dialogs.
+const phone = (name: string) => fileURLToPath(new URL(`./src/phone/${name}.ts`, import.meta.url));
+const PHONE_MODULES = WEB_MODULES.map((m) =>
+  m.replacement === web("core") ? { ...m, replacement: phone("core") } : m.replacement === web("event") ? { ...m, replacement: phone("event") } : m,
+);
 
 // 2.117.0: "Add to Home Screen" on an iPhone - the TIQR icon and a window
 // without Safari's bars - and the same for "Install app" on Android.
@@ -62,13 +73,68 @@ function homeScreen(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
-  const isWeb = mode === "web";
+// 2.118.0: what Cloudflare Pages needs beside the phone build's files
+// (.github/workflows/phone-site.yml): how long each may be kept, which paths
+// reach the sign-in pass-through (phone-host/functions), and the service
+// worker that opens TIQR without a connection (phone-host/sw.js), given the
+// list of every file the build wrote.
+const PHONE_HEADERS = `/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+`;
+
+function phoneSite(): Plugin {
+  let outDir = "";
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? files(path) : [path];
+    });
   return {
-    plugins: isWeb ? [react(), homeScreen()] : [react()],
+    name: "tiqr-phone-site",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const kept = files(outDir)
+        .map((f) => "/" + relative(outDir, f).split("\\").join("/"))
+        .filter((f) => f !== "/index.html" && !f.startsWith("/_") && f !== "/sw.js")
+        .sort();
+      const list = ["/", ...kept];
+      const version = createHash("sha256").update(list.join("\n")).digest("hex").slice(0, 12);
+      const template = readFileSync(fileURLToPath(new URL("./phone-host/sw.js", import.meta.url)), "utf8");
+      writeFileSync(
+        join(outDir, "sw.js"),
+        template.replace("__TIQR_VERSION__", version).replace("__TIQR_FILES__", JSON.stringify(list)),
+      );
+      writeFileSync(join(outDir, "_headers"), PHONE_HEADERS);
+      writeFileSync(join(outDir, "_routes.json"), JSON.stringify({ version: 1, include: ["/__/*"], exclude: [] }));
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const isPhone = mode === "phone";
+  // The phone build is a web build too: the screens in a browser tab.
+  const isWeb = mode === "web" || isPhone;
+  return {
+    plugins: isPhone ? [react(), homeScreen(), phoneSite()] : isWeb ? [react(), homeScreen()] : [react()],
     clearScreen: false,
-    define: { __TIQR_WEB__: JSON.stringify(isWeb) },
-    resolve: isWeb ? { alias: WEB_MODULES } : undefined,
+    define: { __TIQR_WEB__: JSON.stringify(isWeb), __TIQR_PHONE__: JSON.stringify(isPhone) },
+    resolve: isPhone ? { alias: PHONE_MODULES } : isWeb ? { alias: WEB_MODULES } : undefined,
+    // The phone build's worker (src/phone/worker.ts) is a module of its own.
+    worker: { format: "es" },
     server: {
       port: 1420,
       strictPort: true,
@@ -78,7 +144,16 @@ export default defineConfig(({ mode }) => {
       },
     },
     envPrefix: ["VITE_", "TAURI_"],
-    build: isWeb
+    build: isPhone
+      ? {
+          // The database in a worker needs Safari 16.4 (iOS 16.4) and newer.
+          outDir: "dist-phone",
+          emptyOutDir: true,
+          target: ["es2020", "safari16.4", "chrome109"],
+          minify: "esbuild",
+          sourcemap: false,
+        }
+      : isWeb
       ? {
           // Phones: Safari on iOS 14 and newer.
           outDir: "dist-web",

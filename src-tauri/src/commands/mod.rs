@@ -7,6 +7,10 @@ pub mod cloud_merge;
 pub mod notepad;
 pub mod cloud_sync;
 pub mod calendar;
+// 2.118.0: Scrape codes - presale codes out of mailboxes over IMAP, read-only.
+// A computer's: a phone's browser cannot speak IMAP.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod code_scrape;
 pub mod csv_export;
 pub mod csv_import;
 pub mod currency;
