@@ -679,6 +679,11 @@ export interface SaleGroup {
    * (not filtered by refund status - a refunded line is still one of the
    * tickets this group covers, same convention ticketCount above follows). */
   seats: SeatEntry[];
+  /** 2.118.0: the note its lines carry (New Sale writes one note on all of
+   *  them), or null. `noteCount` above 1 means lines were given different
+   *  notes since - this is one of them; Sale Detail shows them all. */
+  notes: string | null;
+  noteCount: number;
 }
 
 export interface SaleInput {
@@ -1021,6 +1026,8 @@ export interface Pull {
   rowLabel: string | null;
   seat: string | null;
   moreInfo: string | null;
+  /** 2.118.0 (migration 049): marko's own note - apart from `moreInfo`, which says where the tickets go. */
+  notes: string | null;
   /** marko's own fee for doing the pull - never the ticket price itself (paid by the other person's card, not marko's money). */
   priceCents: number;
   currency: string;
@@ -1056,6 +1063,7 @@ export interface PullInput {
   rowLabel?: string | null;
   seat?: string | null;
   moreInfo?: string | null;
+  notes?: string | null;
   priceCents: number;
   currency: string;
 }
@@ -1073,6 +1081,7 @@ export interface PullEditInput {
   rowLabel?: string | null;
   seat?: string | null;
   moreInfo?: string | null;
+  notes?: string | null;
   priceCents: number;
   currency: string;
   transferDone: boolean;
@@ -1096,6 +1105,8 @@ export interface PullReceived {
   amountCents: number;
   currency: string;
   moreInfo: string | null;
+  /** 2.118.0 (migration 049): marko's own note - apart from `moreInfo`, which says where the tickets go. */
+  notes: string | null;
   /** Which Order these pulled tickets became, if any - null when this row is standalone. */
   orderId: number | null;
   /** The linked order's own code (e.g. "ORD-000042"), for display only - null whenever orderId is null. */
@@ -1127,6 +1138,7 @@ export interface PullReceivedInput {
   amountCents: number;
   currency: string;
   moreInfo?: string | null;
+  notes?: string | null;
   orderId?: number | null;
 }
 
@@ -1141,6 +1153,7 @@ export interface PullReceivedEditInput {
   amountCents: number;
   currency: string;
   moreInfo?: string | null;
+  notes?: string | null;
   orderId?: number | null;
 }
 

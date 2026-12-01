@@ -31,9 +31,11 @@ import { useToast } from "../lib/toast";
  * what a tour's nights have in common; the name, venue, city and date are
  * what differ, so they start empty.
  *
- * Same columns as the old form had, minus Notes: notes are per-event prose
- * rather than a column, and they stay on the event's own edit form, which is
- * unchanged and is still `EventFormModal`. Category is a plain Select here
+ * Same columns as the old form had. Notes were left out at first ("per-event
+ * prose rather than a column", 2.45.0); 2.118.0 brings them in - marko:
+ * "pridat notes naviac" for events, tickets, sales and pulls alike - as the
+ * last column, so a short note is typed with the event and a long one is
+ * still finished on the event's own edit form (`EventFormModal`). Category is a plain Select here
  * (as platform is in the other three row forms) - creating a new category
  * stays where it was, on that edit form's LookupSelect.
  *
@@ -55,6 +57,7 @@ type Row = {
   country: string;
   categoryId: number | "";
   status: EventStatus;
+  notes: string;
 };
 
 function blankRow(prev?: Row): Row {
@@ -68,6 +71,7 @@ function blankRow(prev?: Row): Row {
     country: prev?.country ?? "",
     categoryId: prev?.categoryId ?? "",
     status: "upcoming",
+    notes: "",
   };
 }
 
@@ -143,7 +147,7 @@ export default function EventRowsModal({
           eventDate: r.eventDate || null,
           categoryId: r.categoryId === "" ? null : Number(r.categoryId),
           status: r.status,
-          notes: null,
+          notes: r.notes.trim() ? r.notes.trimEnd() : null,
         };
         made.push(await api.createEvent(input));
       }
@@ -192,14 +196,14 @@ export default function EventRowsModal({
       />
 
       <RowFormTable
-        head={["Name", "Date", "Venue", "City", "Country", "Category", "Status"]}
+        head={["Name", "Date", "Venue", "City", "Country", "Category", "Status", "Notes"]}
         onAdd={() => setRows((rs) => [...rs, blankRow(rs[rs.length - 1])])}
         addLabel="Add event"
       >
         {rows.map((r, i) => (
           <tr key={i}>
             <RowNumber n={i + 1} />
-            <td className="td-c w-[330px]">
+            <td className="td-c w-[290px]">
               <Input
                 value={r.name}
                 onChange={(e) => patch(i, { name: e.target.value })}
@@ -216,13 +220,13 @@ export default function EventRowsModal({
                 aria-label="Date"
               />
             </td>
-            <td className="td-c w-[240px]">
+            <td className="td-c w-[210px]">
               <Input value={r.venue} onChange={(e) => patch(i, { venue: e.target.value })} aria-label="Venue" />
             </td>
-            <td className="td-c w-[190px]">
+            <td className="td-c w-[170px]">
               <Input value={r.city} onChange={(e) => patch(i, { city: e.target.value })} aria-label="City" />
             </td>
-            <td className="td-c w-[150px]">
+            <td className="td-c w-[130px]">
               <Input value={r.country} onChange={(e) => patch(i, { country: e.target.value })} aria-label="Country" />
             </td>
             <td className="td-c w-[200px]">
@@ -252,11 +256,14 @@ export default function EventRowsModal({
                 ))}
               </Select>
             </td>
+            <td className="td-c w-[220px]">
+              <Input value={r.notes} onChange={(e) => patch(i, { notes: e.target.value })} aria-label="Notes" />
+            </td>
             <RowRemove
               show={rows.length > 1}
               onRemove={() => setRows((rs) => rs.filter((_, k) => k !== i))}
               label={`Delete row ${i + 1}`}
-              onDuplicate={() => setRows((rs) => [...rs.slice(0, i + 1), { ...rs[i], name: "" }, ...rs.slice(i + 1)])}
+              onDuplicate={() => setRows((rs) => [...rs.slice(0, i + 1), { ...rs[i], name: "", notes: "" }, ...rs.slice(i + 1)])}
               duplicateLabel={`Duplicate row ${i + 1}`}
             />
           </tr>

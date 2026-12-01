@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatMoney } from "./format.ts";
-import { feeTotals, isPullDone, isReceivedPullDone, soldCell } from "./pullStatus.ts";
+import { feeTotals, isPullDone, isReceivedPullDone, pullCompletionChecks, pullWarningLabel, soldCell } from "./pullStatus.ts";
 
 test("a pull is completed only when it is both paid and transferred", () => {
   assert.equal(isPullDone({ paid: true, transferDone: true }), true);
@@ -77,4 +77,19 @@ test("pulls done for others add up to what they earned, paid and still owed", ()
   assert.equal(allPaid?.outstanding, money(0, "EUR"));
   assert.equal(feeTotals([{ priceCents: 0, currency: "EUR", paid: true }])?.anyEarned, false);
   assert.equal(feeTotals([]), null);
+});
+
+test("the transfer warning reads days left, today, or days overdue", () => {
+  assert.equal(pullWarningLabel(2), "2d left");
+  assert.equal(pullWarningLabel(0), "Today!");
+  assert.equal(pullWarningLabel(-3), "3d overdue");
+});
+
+test("a given pull's two checks come in the list's order and agree with isPullDone", () => {
+  const p = { paid: true, transferDone: false };
+  assert.deepEqual(pullCompletionChecks(p), [
+    { label: "Paid", done: true },
+    { label: "Transferred", done: false },
+  ]);
+  assert.equal(pullCompletionChecks(p).every((c) => c.done), isPullDone(p));
 });

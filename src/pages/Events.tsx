@@ -19,6 +19,7 @@ import {
   TableSkeleton,
   Modal,
   ModalFooter,
+  NoteMark,
   PageHeader,
   Select,
   TabSwitcher,
@@ -613,6 +614,8 @@ export default function Events() {
                       >
                         {ev.name}
                       </Link>
+                      {/* 2.118.0: the event's note, on hover. */}
+                      <NoteMark note={ev.notes} />
                       {/* 2.0.27: category color-coding, staying "in theme" -
                           same pill idiom as every status Badge on this page,
                           just keyed by a fixed per-category palette instead

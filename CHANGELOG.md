@@ -16,6 +16,53 @@ backfilled here, consistent with this file's own existing policy below;
 read the matching `REDESIGN-X.Y.Z-REPORT.md`/`*-REPORT.md` for any of
 those directly.)
 
+## 2.118.0 (nevydané) - Detail pullu, poznámky všade, Scrape codes, TIQR v mobile
+
+Verzia v súboroch je stále 2.117.0, zip ani tag sa ešte nerobil. Patria sem
+tri veci z vetiev `claude/sync-crash-on-startup-yf8xtc` a
+`claude/determined-wright-x0odap`.
+
+**Detail pullu** (`src/pages/PullDetail.tsx`, `/pulls/:id`). marko: „ked si
+to preklikes, vyzera to takto, chcel by som to zmenit tak ako je napriklad v
+tickets alebo events“. Klik na pull v zozname už neotvára vysoké okno so
+všetkými poľami. Otvorí stránku ako Order Detail:
+- hore kód a stav, Edit a Delete, pod tým počet, poplatok a dátum eventu
+  (s upozornením na prevod), potom For, Seats, Platform, More info a Notes
+- Paid a Transferred sa dajú odškrtnúť priamo tam, s dátumom, kedy sa to stalo
+- Edit je kompaktný formulár (`PullEditModal`): tie isté polia, tri v rade,
+  bez nadpisov a nápovied, takže sa zmestí na obrazovku
+- starý `PullFormModal` je preč. Nový pull je ďalej `PullRowsModal`, hromadné
+  mazanie ostáva v zozname
+
+**Poznámky.** marko: „pridat notes naviac a ked tak to zobrazit vsade tak aby
+to tam pasovalo“ (pulls, events, tickets, sales).
+- Pulls: migrácia **049** pridáva `notes` do `pulls` aj `pulls_received`.
+  Stĺpec „Notes“ v novom pulle doteraz zapisoval do More info, teraz sa volá
+  „More info“ a Notes je samostatný stĺpec. Poznámka je v úprave aj na
+  detaile a hľadá sa podľa nej. Sheet sync ju neprepíše (v hárku nie je).
+- Events: nový event má stĺpec Notes (doteraz sa poznámka dala zadať až v
+  úprave).
+- Zoznamy: pri kóde/názve je malá ikonka poznámky (`NoteMark` v `ui.tsx`),
+  celá poznámka sa ukáže po prejdení myšou. Je v Pulls (Given aj Received),
+  Events, Sales, pri lístkoch v Order Detail a v Inventory, keď je okno úzke
+  a stĺpec Notes je skrytý.
+- Sale Detail ukazuje poznámku predaja (doteraz bola len v úprave riadku).
+  Riadok s inou poznámkou má vlastnú ikonku. `SaleGroup` nesie `notes` a
+  `noteCount`.
+
+**Scrape codes** (presale kódy z mailov cez IMAP, podľa pravidiel, bez AI).
+Bolo hotové 10. 11. v relácii „Sync padá po spustení“, ale GitHub vtedy
+odmietol push (403). Obnovené zo záznamu tej relácie: všetkých 12 zdrojových
+súborov sedí bajt po bajte, `Cargo.lock` cargo vyriešil nanovo (rovnakých
+169/7 riadkov). Commit `2a21a51`. Popis je v jeho commit správe.
+
+**TIQR v mobile** (commity `5bbade6`..`5a35781`): Rust jadro skompilované do
+WebAssembly pre prehliadač v mobile, Cloudflare Pages, živý sync, prihlásenie.
+Podrobnosti sú v commit správach.
+
+Testy: Rust testy pullov 180 prešli (aj nové testy poznámok), `npm test` 61, tsc
+čisté, `vite build` aj `--mode web` prešli. Celý `cargo test` beží - výsledok v ďalšom commite.
+
 ## 2.117.0 - TIQR v prehliadači a v mobile
 
 **TIQR na serveri slúži aj prehliadaču**, iPhonu tiež

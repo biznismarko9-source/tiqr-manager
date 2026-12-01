@@ -16,6 +16,7 @@ import Orders from "./pages/Orders";
 import OrderDetail from "./pages/OrderDetail";
 import Sales from "./pages/Sales";
 import SaleDetail from "./pages/SaleDetail";
+import PullDetail from "./pages/PullDetail";
 import Pulls from "./pages/Pulls";
 import Finance from "./pages/Finance";
 import Notes from "./pages/Notes";
@@ -176,6 +177,8 @@ export default function App() {
               <Route path="sales" element={<Sales />} />
               <Route path="sales/:id" element={<SaleDetail />} />
               <Route path="pulls" element={<Pulls />} />
+              {/* 2.118.0: a pull's own page, like events/orders/sales. */}
+              <Route path="pulls/:id" element={<PullDetail />} />
               <Route path="finance" element={<Finance />} />
               <Route path="notes" element={<Notes />} />
               {/* 2.100.0: Mail Intelligence. One screen with its own tabs,

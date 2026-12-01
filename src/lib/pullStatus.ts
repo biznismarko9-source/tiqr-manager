@@ -10,6 +10,28 @@ export function isPullDone(p: { paid: boolean; transferDone: boolean }): boolean
   return p.paid && p.transferDone;
 }
 
+/** 2.118.0: the two checks a given pull waits for, in the order the list
+ *  shows them - read by the list's Completed badge and by Pull Detail, so the
+ *  two can never disagree. (Moved here from Pulls.tsx, unchanged.) */
+export function pullCompletionChecks(p: { paid: boolean; transferDone: boolean }) {
+  return [
+    { label: "Paid", done: p.paid },
+    { label: "Transferred", done: p.transferDone },
+  ];
+}
+
+/** 1.9.8: how many days before the event the "transfer this!" warning starts
+ *  (and keeps showing every day, escalating once the date has passed). Moved
+ *  here from Pulls.tsx in 2.118.0 so Pull Detail warns on the same day. */
+export const PULL_WARNING_WINDOW_DAYS = 3;
+
+/** "2d left", "Today!", "3d overdue". */
+export function pullWarningLabel(daysLeft: number): string {
+  if (daysLeft > 0) return `${daysLeft}d left`;
+  if (daysLeft === 0) return "Today!";
+  return `${Math.abs(daysLeft)}d overdue`;
+}
+
 /** A pull someone did for marko has no checks of its own; it is finished
  *  once its tickets became one of marko's orders, or once the event is over. */
 export function isReceivedPullDone(p: { orderId: number | null; eventDate: string | null }, today = new Date()): boolean {

@@ -30,6 +30,9 @@ no server of TIQR's own, the server is just one more computer of marko's.
 
 ## Version
 
+(2.118.0 is in progress and unreleased - see "Current focus"; the files
+below still read 2.117.0 until it is cut.)
+
 **2.117.0**, consistent across `package.json`, `src-tauri/tauri.conf.json`,
 `src-tauri/Cargo.toml`, and - in the release zip, no longer in the
 repository since 2.113.0 (see `RELEASE.md`) - `release.ps1`'s `$Version` and
@@ -2655,6 +2658,50 @@ itself before this release and still is not.
   logs, etc).
 
 ## Current focus / most recent work
+
+**2.118.0 (unreleased; files still say 2.117.0) - Pull Detail, notes
+everywhere, Scrape codes, the phone build.** Three lines of work on top of
+2.117.0, merged on `claude/determined-wright-x0odap`:
+
+* **Where the code lives.** The phone build (`5bbade6`..`5a35781`) and Scrape
+  codes (`2a21a51`) are on `claude/sync-crash-on-startup-yf8xtc`. Scrape codes
+  was written 2026-11-10 but its push was refused (403) and its session could
+  not start again; it was rebuilt from that session's record by replaying
+  every edit on `5a35781` - all twelve source files byte-identical to the
+  sizes the original commit recorded, `Cargo.lock` re-resolved by cargo. main
+  (release commits from `release.ps1`) and the dev branches share no recent
+  ancestor, but main's 2.117.0 tree equals `1a12a27`'s, so the merge takes the
+  dev side for every path.
+* **Pull Detail (`src/pages/PullDetail.tsx`, route `pulls/:id`).** Closes the
+  2.98.0 "Still open" item below: Pulls had no detail route, so every field
+  sat in one tall modal. A Given row now navigates to the page (back link,
+  code + completion badge, Edit/Delete, StatCards for quantity/fee/event date,
+  a facts card with For/Seats/Platform/More info and Notes, a Progress card
+  where Paid/Transferred tick in place through `setPullPaid`/
+  `setPullTransferDone`). Editing is `PullEditModal` (exported from the same
+  file): the old form's fields, three to a row, no FormGroup headings or
+  hints. `PullFormModal` is deleted. `pullCompletionChecks`,
+  `PULL_WARNING_WINDOW_DAYS` and `pullWarningLabel` moved to
+  `lib/pullStatus.ts` so the list and the page read one source. Received
+  pulls keep `PullReceivedFormModal` (no detail page) and gained Notes there.
+* **Notes.** Migration **049** adds `notes` to `pulls` and `pulls_received`
+  (the next migration is **050**; the database.rs canary is 49). `PullInput`/
+  `PullEditInput`/received inputs take it with `#[serde(default)]`;
+  `pulls::clean_notes` stores whitespace-only as NULL. New Pull's last column,
+  headed "Notes" since 2.45.0, always wrote `more_info` - it is "More info"
+  now and Notes is its own column. New Event gained a Notes column (2.45.0 had
+  left it out on purpose). Lists show a note as `NoteMark` (ui.tsx: an
+  `IconNote` with the note as its title, nothing when empty) beside the code
+  or name - Pulls Given/Received, Events, Sales, Order Detail's tickets, and
+  Inventory only in its narrow mode (the wide one has a Notes column).
+  `NotesBlock` (ui.tsx) is the detail-page block - Pull Detail, Order Detail,
+  and Sale Detail, which showed no note before. `SaleGroup` gained `notes`
+  (`MAX(NULLIF(TRIM(s.notes),''))`) and `noteCount` (distinct non-blank).
+* **Checked** with a preview of the real pages over a fake `invoke`
+  (`.preview/`, removed afterwards): Pull Detail light and dark, the edit
+  form, a list click, a deleted pull, New Pull at 1280/1600/1960 px (date and
+  currency cells have min widths now, the table scrolls rather than squeeze
+  them), New Event, Events, Sales, Sale Detail - no console errors.
 
 **2.117.0 - TIQR in a browser and on a phone** (report:
 `history/REDESIGN-2.117.0-REPORT.md`; marko: "tak skor by som siel do webu",

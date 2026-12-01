@@ -319,6 +319,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "048_remove_event_artwork",
         include_str!("../migrations/048_remove_event_artwork.sql"),
     ),
+    // 2.118.0: a pull's own notes, given and received, beside `more_info`.
+    ("049_pull_notes", include_str!("../migrations/049_pull_notes.sql")),
 ];
 
 /// Resolves the per-user, per-installation database file path.

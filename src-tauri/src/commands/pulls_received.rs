@@ -39,7 +39,7 @@ const LIST_CAP: i64 = 5000;
 
 const BASE_SQL: &str = "
     SELECT pr.id, pr.code, pr.puller_name, pr.event_name, pr.event_date, pr.quantity,
-      pr.amount_cents, pr.currency, pr.more_info, pr.order_id, o.code as order_code,
+      pr.amount_cents, pr.currency, pr.more_info, pr.notes, pr.order_id, o.code as order_code,
       pr.source, pr.is_demo, pr.created_at, pr.updated_at
     FROM pulls_received pr
     LEFT JOIN orders o ON o.id = pr.order_id
@@ -56,6 +56,7 @@ fn map_pull_received(row: &Row) -> rusqlite::Result<PullReceived> {
         amount_cents: row.get("amount_cents")?,
         currency: row.get("currency")?,
         more_info: row.get("more_info")?,
+        notes: row.get("notes")?,
         order_id: row.get("order_id")?,
         order_code: row.get("order_code")?,
         sold: Vec::new(),
@@ -156,10 +157,10 @@ fn list_pulls_received_impl(
         if !q.is_empty() {
             sql.push_str(
                 " AND (pr.puller_name LIKE ? OR pr.event_name LIKE ? OR pr.code LIKE ? \
-                 OR pr.more_info LIKE ? OR o.code LIKE ?)",
+                 OR pr.more_info LIKE ? OR o.code LIKE ? OR pr.notes LIKE ?)",
             );
             let like = format!("%{q}%");
-            for _ in 0..5 {
+            for _ in 0..6 {
                 params_vec.push(Box::new(like.clone()));
             }
         }
@@ -236,8 +237,8 @@ pub(crate) fn create_pull_received_with_source(
     };
     conn.execute(
         "INSERT INTO pulls_received (code, puller_name, event_name, event_date, quantity,
-           amount_cents, currency, more_info, order_id, source, is_demo)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+           amount_cents, currency, more_info, order_id, source, is_demo, notes)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         params![
             code,
             input.puller_name.trim(),
@@ -250,6 +251,7 @@ pub(crate) fn create_pull_received_with_source(
             input.order_id,
             source,
             is_demo as i64,
+            crate::commands::pulls::clean_notes(input.notes.as_deref()),
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -274,6 +276,7 @@ pub(crate) fn update_pull_received_impl(conn: &Connection, id: i64, input: &Pull
         "UPDATE pulls_received SET
             puller_name = ?1, event_name = ?2, event_date = ?3, quantity = ?4,
             amount_cents = ?5, currency = ?6, more_info = ?7, order_id = ?8,
+            notes = ?10,
             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?9",
         params![
@@ -286,6 +289,7 @@ pub(crate) fn update_pull_received_impl(conn: &Connection, id: i64, input: &Pull
             input.more_info,
             input.order_id,
             id,
+            crate::commands::pulls::clean_notes(input.notes.as_deref()),
         ],
     )?;
     if updated == 0 {
@@ -388,6 +392,7 @@ fn link_pull_received_to_order_impl(
         amount_cents,
         currency,
         more_info: None,
+        notes: None,
         order_id: Some(order_id),
     };
     create_pull_received_with_source(conn, &input, false, "manual")
@@ -441,6 +446,7 @@ mod tests {
             amount_cents: 1500,
             currency: "EUR".to_string(),
             more_info: None,
+            notes: None,
             order_id: None,
         }
     }
@@ -454,6 +460,7 @@ mod tests {
             amount_cents: p.amount_cents,
             currency: p.currency.clone(),
             more_info: p.more_info.clone(),
+            notes: p.notes.clone(),
             order_id: p.order_id,
         }
     }
@@ -974,5 +981,22 @@ mod tests {
             "never added across currencies; the biggest first"
         );
         assert_eq!(p.sold_quantity, 3);
+    }
+
+    #[test]
+    fn a_received_pull_keeps_its_note_and_is_found_by_it() {
+        let conn = test_conn();
+        let mut input = base_input("Karol");
+        input.notes = Some("pays on Friday".to_string());
+        let p = create_pull_received_impl(&conn, &input, false).unwrap();
+        assert_eq!(p.notes.as_deref(), Some("pays on Friday"));
+
+        let found = list_pulls_received_impl(&conn, Some("friday".to_string()), None, None).unwrap();
+        assert_eq!(found.iter().map(|x| x.id).collect::<Vec<_>>(), vec![p.id]);
+
+        let mut edit = edit_input_from(&p);
+        edit.notes = None;
+        let p = update_pull_received_impl(&conn, p.id, &edit).unwrap();
+        assert_eq!(p.notes, None);
     }
 }

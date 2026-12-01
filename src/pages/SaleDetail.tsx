@@ -17,6 +17,8 @@ import {
   LoadingBlock,
   Modal,
   ModalFooter,
+  NoteMark,
+  NotesBlock,
   Select,
   StatCard,
   Textarea,
@@ -102,6 +104,27 @@ export default function SaleDetail() {
       })
       .catch((e) => toast.error(errMsg(e)));
   });
+
+  // 2.118.0: the sale's note - the one most of its lines carry (New Sale
+  // writes the same note on every line). Lines with another note are marked
+  // in the table instead, so nothing is hidden and nothing shows twice.
+  const saleNote = useMemo(() => {
+    if (!lines || lines.length === 0) return "";
+    const counts = new Map<string, number>();
+    for (const l of lines) {
+      const n = (l.notes ?? "").trim();
+      counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+    let best = "";
+    let bestCount = -1;
+    for (const [n, c] of counts) {
+      if (c > bestCount || (c === bestCount && n && !best)) {
+        best = n;
+        bestCount = c;
+      }
+    }
+    return best;
+  }, [lines]);
 
   const header = useMemo(() => {
     if (!lines || lines.length === 0) return null;
@@ -319,6 +342,12 @@ export default function SaleDetail() {
             {formatMoneyOrMixed(header.outstandingCents, header.outstandingCurrency)}
           </p>
         </div>
+        {/* 2.118.0, marko: notes "zobrazit vsade tak aby to tam pasovalo".
+            A sale's note was typed once in New Sale and stored on every one
+            of its lines, then shown nowhere but each line's edit form. Here
+            it is once for the sale; a line whose note differs (edited on its
+            own) carries its mark in the table below instead. */}
+        <NotesBlock notes={saleNote} className="col-span-full border-t border-slate-100 pt-3 dark:border-slate-800" />
       </Card>
 
       {/* 1.8.2: SUMMARY - the numbers the brief calls out by name (Revenue,
@@ -566,7 +595,11 @@ export default function SaleDetail() {
                         reference jumps me to a different section" link in
                         Orders/Tickets/Sales. Both are now plain text. */}
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate font-medium text-slate-900 dark:text-slate-100`} title={s.ticketCode}>
-                      {s.ticketCode}
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate">{s.ticketCode}</span>
+                        {/* 2.118.0: only a note the card above does not show. */}
+                        {(s.notes ?? "").trim() !== saleNote && <NoteMark note={s.notes} />}
+                      </span>
                     </td>
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate text-slate-500 dark:text-slate-400`} title={s.orderCode}>
                       {s.orderCode}
