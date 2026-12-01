@@ -20,9 +20,10 @@ those directly.)
 
 Report: `history/REDESIGN-2.118.0-REPORT.md`. Patria sem tri veci z vetiev
 `claude/sync-crash-on-startup-yf8xtc` a `claude/determined-wright-x0odap`.
-Prvé vydanie, ktoré Claude dal na GitHub sám (commit na main + tag), na
-marka želanie: „vzdy mi posielaj tieto zip files + rovno rob update na
-githube".
+Prvé vydanie, ktoré Claude dal na GitHub sám, na markovo želanie: „vzdy mi
+posielaj tieto zip files + rovno rob update na githube". Commit na main
+(`9b54277`) pushol Claude, tag `v2.118.0` GitHub z cloudovej relácie odmietol
+(403), takže ho pridáva `1-CLICK-UPDATE.bat` zo zipu.
 
 **Detail pullu** (`src/pages/PullDetail.tsx`, `/pulls/:id`). marko: „ked si
 to preklikes, vyzera to takto, chcel by som to zmenit tak ako je napriklad v

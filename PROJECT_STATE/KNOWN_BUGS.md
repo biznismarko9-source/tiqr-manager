@@ -22,6 +22,18 @@ from old reports.
 
 ## Open
 
+- **The "Run workflow" test build cannot finish** (found 2.118.0). Its
+  tauri-action step builds both installers, then stops with "A public key has
+  been found, but no private key" - `tauri.conf.json` asks for updater
+  artifacts, and the test path deliberately has no `TAURI_SIGNING_PRIVATE_KEY`.
+  The compile itself is checked by it; the artifact upload never happens. A
+  fix is a test-only override that turns `createUpdaterArtifacts` off for
+  that job.
+- **A cloud Claude session cannot push a tag** (2.118.0: HTTP 403 on
+  `refs/tags/v2.118.0`, while pushing main worked). Until that changes, the
+  zip's 1-CLICK-UPDATE.bat adds the tag; its `release.ps1` pushes only the
+  missing tag when main already holds the folder.
+
 - **GitHub Pages is not enabled for the repository** (2.113.1 finding: no
   `pages-build-deployment` workflow, and Discord could not load the logo from
   github.io). `src/lib/firebase.ts` sends the password-reset continue URL to

@@ -2665,14 +2665,22 @@ itself before this release and still is not.
 2.117.0, merged on `claude/determined-wright-x0odap`:
 
 * **How it was released (new).** marko, 2026-12-01: "vzdy mi posielaj tieto
-  zip files + rovno rob update na githube". So the session itself did what
-  `release.ps1` does - a commit on main whose tree is the branch's, tag
-  `v2.118.0`, push - after a manual "Run workflow" test build of the branch
-  passed, and still sent the usual zip. The zip's `release.ps1` was REWRITTEN
+  zip files + rovno rob update na githube". So the session itself pushed what
+  `release.ps1` would commit: `9b54277` on main, its tree identical to this
+  branch's at `cf5daa9`, 0 deletions. **The tag push was refused (HTTP 403)**
+  - a cloud session here may push branches, main included, but not tags - so
+  the zip's 1-CLICK-UPDATE.bat adds `v2.118.0` from marko's machine; the tag
+  is what starts the installer build. The zip's `release.ps1` was REWRITTEN
   from RELEASE.md's description (the real one only ever lived in the zips,
-  never in git, and the link to the last zip needs a claude.ai login): it
-  stops with "already on GitHub" when main already holds the folder's
-  contents, so running the .bat after the session published is harmless.
+  never in git, and the link to the last zip needs a claude.ai login): when
+  main already holds the folder it pushes only a missing tag, and when the tag
+  is there too it says "Already on GitHub" and stops.
+  Before that, a manual "Run workflow" test build of the branch: Windows
+  compiled and bundled both installers, then failed only at updater signing
+  (see KNOWN_BUGS); macOS and the CI Rust tests never got a runner (GitHub
+  capacity) and were cancelled. 2.118.0's only new crates are pure Rust
+  (async-imap, imap-proto, mail-parser); the TLS stack already shipped in
+  2.117.0 on both platforms.
 
 * **Where the code lives.** The phone build (`5bbade6`..`5a35781`) and Scrape
   codes (`2a21a51`) are on `claude/sync-crash-on-startup-yf8xtc`. Scrape codes
