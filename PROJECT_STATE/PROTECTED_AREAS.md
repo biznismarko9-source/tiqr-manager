@@ -21,6 +21,29 @@ older financial/orders/Sheets-sync code that the 2.1.x/2.2.0 work never
 touched (so it never needed writing about there). Both halves are real and
 current - nothing here is superseded, they just cover different areas.
 
+## 2.118.0 - pull notes, Pull Detail, the note mark
+
+* **A sheet sync must pass a pull's note through.** The Pulls sheet has no
+  Notes column, so `pulls_sheet_sync`'s update builds `PullEditInput` with
+  `notes: pull.notes.clone()` - the same rule as `paid` (2.31.0). Any new
+  writer of `PullEditInput`/`PullReceivedEditInput` must do the same, or a
+  sync silently wipes the note typed in the app.
+* **`notes` is not `more_info`.** `more_info` says where the tickets go (an
+  email); `notes` is free text. New Pull's column was headed "Notes" while
+  writing `more_info` from 2.45.0 to 2.118.0 - old pulls carry remarks in
+  `more_info`, which is expected, not a bug to migrate.
+* **`NoteMark` draws nothing for an empty note** and never changes a row's
+  height, which is why lists can carry it without funding a column (the
+  2.64.0 rule). Put it beside a name or code inside a `flex min-w-0` wrapper
+  with the text `truncate`, or a long name pushes it out of the cell.
+* **`SaleGroup.notes` is one note, `noteCount` says if there are more.** A
+  group's lines can differ once a line is edited; the list's tooltip adds
+  "+N more" and Sale Detail shows the common note in its card and marks the
+  lines that differ. Do not join notes in SQL with GROUP_CONCAT(DISTINCT):
+  it allows no separator, so notes would run together.
+* **Pull Detail ticks Paid/Transferred through the same two commands as the
+  list's dots** - the timestamp rule lives in `pulls::stamp_sql` only.
+
 ## 2.117.0 - Web access (src-tauri/src/web_access.rs, src/web/)
 
 - **127.0.0.1 only.** The internet reaches it through a tunnel on the same

@@ -16,10 +16,12 @@ import Orders from "./pages/Orders";
 import OrderDetail from "./pages/OrderDetail";
 import Sales from "./pages/Sales";
 import SaleDetail from "./pages/SaleDetail";
+import PullDetail from "./pages/PullDetail";
 import Pulls from "./pages/Pulls";
 import Finance from "./pages/Finance";
 import Notes from "./pages/Notes";
 import MailIntelligence from "./pages/MailIntelligence";
+import ScrapeCodes from "./pages/ScrapeCodes";
 import Settings from "./pages/Settings";
 import { quietly } from "./lib/diagnostics";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -175,12 +177,16 @@ export default function App() {
               <Route path="sales" element={<Sales />} />
               <Route path="sales/:id" element={<SaleDetail />} />
               <Route path="pulls" element={<Pulls />} />
+              {/* 2.118.0: a pull's own page, like events/orders/sales. */}
+              <Route path="pulls/:id" element={<PullDetail />} />
               <Route path="finance" element={<Finance />} />
               <Route path="notes" element={<Notes />} />
               {/* 2.100.0: Mail Intelligence. One screen with its own tabs,
                   same as Finance - no child routes, so nothing here needs a
                   detail path yet. */}
               <Route path="mail" element={<MailIntelligence />} />
+              {/* 2.118.0: presale codes out of mailboxes over IMAP. */}
+              <Route path="codes" element={<ScrapeCodes />} />
               <Route path="settings" element={<Settings />} />
               {/* 1.8.2: Settings Home (above) plus one real route per section -
                   HashRouter makes this refresh-stable with zero extra config,

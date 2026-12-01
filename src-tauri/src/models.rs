@@ -864,6 +864,11 @@ pub struct SaleGroup {
     /// not filtered by refund status, matching `ticket_count` right above
     /// (a refunded line is still one of the tickets this sale covers).
     pub seats: Vec<SeatEntry>,
+    /// 2.118.0: the note its lines carry (the one New Sale wrote on all of
+    /// them), or None. When lines were given different notes since, this is
+    /// one of them and `note_count` says how many there are.
+    pub notes: Option<String>,
+    pub note_count: i64,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -1293,6 +1298,9 @@ pub struct Pull {
     pub row_label: Option<String>,
     pub seat: Option<String>,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049): marko's own free-text note, separate from
+    /// `more_info` (which says where the tickets go).
+    pub notes: Option<String>,
     /// marko's own fee for doing the pull - never the ticket price (paid by
     /// the other person's card, not marko's money).
     pub price_cents: i64,
@@ -1332,6 +1340,10 @@ pub struct PullInput {
     pub row_label: Option<String>,
     pub seat: Option<String>,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049). `default` so a caller that does not know
+    /// the field yet - an older frontend, a sheet sync - sends none.
+    #[serde(default)]
+    pub notes: Option<String>,
     pub price_cents: i64,
     pub currency: String,
 }
@@ -1352,6 +1364,10 @@ pub struct PullEditInput {
     pub row_label: Option<String>,
     pub seat: Option<String>,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049). `default` so a caller that does not know
+    /// the field yet - an older frontend, a sheet sync - sends none.
+    #[serde(default)]
+    pub notes: Option<String>,
     pub price_cents: i64,
     pub currency: String,
     pub transfer_done: bool,
@@ -1382,6 +1398,9 @@ pub struct PullReceived {
     pub amount_cents: i64,
     pub currency: String,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049): marko's own free-text note, separate from
+    /// `more_info` (which says where the tickets go).
+    pub notes: Option<String>,
     /// Which Order these pulled tickets became, if any. Nullable: marko
     /// confirmed (via AskUserQuestion) a received pull must also work fully
     /// standalone, with no order to link to at all.
@@ -1434,6 +1453,10 @@ pub struct PullReceivedInput {
     pub amount_cents: i64,
     pub currency: String,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049). `default` so a caller that does not know
+    /// the field yet - an older frontend, a sheet sync - sends none.
+    #[serde(default)]
+    pub notes: Option<String>,
     pub order_id: Option<i64>,
 }
 
@@ -1453,6 +1476,10 @@ pub struct PullReceivedEditInput {
     pub amount_cents: i64,
     pub currency: String,
     pub more_info: Option<String>,
+    /// 2.118.0 (migration 049). `default` so a caller that does not know
+    /// the field yet - an older frontend, a sheet sync - sends none.
+    #[serde(default)]
+    pub notes: Option<String>,
     pub order_id: Option<i64>,
 }
 

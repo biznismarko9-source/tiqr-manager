@@ -603,6 +603,9 @@ fn apply_pull_rows(
                     row_label: parsed.row_label.clone(),
                     seat: parsed.seat.clone(),
                     more_info: parsed.more_info.clone(),
+                    // 2.118.0: the sheet has no Notes column - a note is
+                    // typed in the app.
+                    notes: None,
                     price_cents: parsed.price_cents,
                     currency: currency.to_string(),
                 };
@@ -691,6 +694,9 @@ fn apply_pull_rows(
                     // full-edit path would read `false` from a default and a
                     // sheet sync would silently un-tick a paid pull.
                     paid: pull.paid,
+                    // 2.118.0: same reason - no Notes column in the sheet, so
+                    // the note typed in the app goes back through untouched.
+                    notes: pull.notes.clone(),
                 };
                 match update_pull_impl(conn, link.local_id, &edit) {
                     Ok(_) => {
@@ -2205,6 +2211,7 @@ mod tests {
             row_label: pull.row_label.clone(),
             seat: pull.seat.clone(),
             more_info: pull.more_info.clone(),
+            notes: pull.notes.clone(),
             price_cents: pull.price_cents,
             currency: pull.currency.clone(),
             transfer_done: pull.transfer_done,
@@ -2266,6 +2273,7 @@ mod tests {
             row_label: Some("5".to_string()),
             seat: Some("10-12".to_string()),
             more_info: Some("vip".to_string()),
+            notes: None,
             price_cents: 4500,
             currency: "EUR".to_string(),
         }
@@ -2450,6 +2458,7 @@ mod tests {
             row_label: Some("5".to_string()),
             seat: Some("10-12".to_string()),
             more_info: Some("vip".to_string()),
+            notes: None,
             price_cents: 4500,
             currency: "EUR".to_string(),
             transfer_done: false,

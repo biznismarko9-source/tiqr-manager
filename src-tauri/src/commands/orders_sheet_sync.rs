@@ -2252,6 +2252,7 @@ fn maybe_link_pull_received(
         amount_cents,
         currency,
         more_info: None,
+        notes: None,
         order_id: Some(order_id),
     };
     pulls_received::create_pull_received_with_source(conn, &input, false, "sheet_sync")?;
@@ -5604,6 +5605,7 @@ mod tests {
             amount_cents: 1000,
             currency: "EUR".to_string(),
             more_info: None,
+            notes: None,
             order_id: Some(order_id),
         };
         pulls_received::create_pull_received_with_source(&conn, &input, false, "manual").unwrap();
@@ -5633,6 +5635,7 @@ mod tests {
                 amount_cents: 1000,
                 currency: "EUR".to_string(),
                 more_info: None,
+                notes: None,
                 order_id: Some(order_id),
             };
             pulls_received::create_pull_received_with_source(&conn, &input, false, "manual").unwrap();

@@ -227,11 +227,11 @@ fn sales_in_range(conn: &Connection, date_from: &str, date_to: &str) -> AppResul
     Ok(entries)
 }
 
-/// Pulls has no per-record detail route today (unlike Event/Order/Sale) -
-/// `PullEditModal` opens straight off the Pulls list, there is no
-/// `/pulls/:id`. So every pull entry links to the LIST page rather than a
-/// route that doesn't exist - see `CalendarEntry::link_kind`'s own doc
-/// comment.
+/// Written when Pulls had no per-record detail route (unlike Event/Order/
+/// Sale), so every pull entry links to the LIST page - see
+/// `CalendarEntry::link_kind`'s own doc comment. 2.118.0 added `/pulls/:id`
+/// (Pull Detail); `link_id` could carry the pull's id now, if a screen ever
+/// reads these entries again.
 fn pulls_in_range(conn: &Connection, date_from: &str, date_to: &str, today: NaiveDate) -> AppResult<Vec<CalendarEntry>> {
     let mut stmt = conn.prepare(
         "SELECT id, code, buyer_name, event_name, event_date, quantity, price_cents, currency, transfer_done \

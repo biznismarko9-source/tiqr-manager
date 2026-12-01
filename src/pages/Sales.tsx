@@ -30,6 +30,7 @@ import {
   StatusDots,
   Modal,
   ModalFooter,
+  NoteMark,
   PageHeader,
   Select,
   TabSwitcher,
@@ -887,17 +888,27 @@ export default function Sales() {
                     </td>
                   )}
                   <td className={isNarrow ? "td-c-narrow" : "td-c"}>
-                    <Link
-                      to={`/sales/${g.id}`}
-                      onClick={() => markRow("sales", g.id)}
-                      title={g.code}
-                      className="block truncate font-medium tabular-nums text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400"
-                    >
-                      {/* 2.30.0: the FULL code, same as everywhere else. 2.23.0 shortened
-                          it to `#14` here and nowhere else, which is exactly the
-                          "one place has 91, another 0091" marko reported. */}
-                      {g.code}
-                    </Link>
+                    {/* 2.118.0: the sale's note mark beside its code. */}
+                    <div className="flex min-w-0 items-center gap-1">
+                      <Link
+                        to={`/sales/${g.id}`}
+                        onClick={() => markRow("sales", g.id)}
+                        title={g.code}
+                        className="block truncate font-medium tabular-nums text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400"
+                      >
+                        {/* 2.30.0: the FULL code, same as everywhere else. 2.23.0 shortened
+                            it to `#14` here and nowhere else, which is exactly the
+                            "one place has 91, another 0091" marko reported. */}
+                        {g.code}
+                      </Link>
+                      <NoteMark
+                        note={
+                          g.notes && g.noteCount > 1
+                            ? `${g.notes}\n(+${g.noteCount - 1} more - open the sale to see all)`
+                            : g.notes
+                        }
+                      />
+                    </div>
                   </td>
                   {/* 1.9.1: the Event name used to be a <Link> to Event
                       Detail - removed per marko's request to stop every

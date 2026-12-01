@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ScrapeMailbox,
+  ScrapeMailboxInput,
+  ScrapeMailboxTest,
+  ScrapeOutcome,
+  ScrapeRequest,
   DataCheck,
   Note,
   NoteBlock,
@@ -1116,6 +1121,14 @@ export const api = {
    * safe to call repeatedly as marko edits the reference fields. */
   computeComparableMarket: (input: ComparableReferenceInput) =>
     invoke<RankedComparable[]>("compute_comparable_market", { input }),
+  // 2.118.0: Scrape codes - presale codes out of mailboxes over IMAP, read-only
+  // (commands/code_scrape.rs). The password goes in and never comes back.
+  listScrapeMailboxes: () => invoke<ScrapeMailbox[]>("list_scrape_mailboxes"),
+  saveScrapeMailbox: (input: ScrapeMailboxInput) => invoke<ScrapeMailbox>("save_scrape_mailbox", { input }),
+  deleteScrapeMailbox: (id: string) => invoke<void>("delete_scrape_mailbox", { id }),
+  testScrapeMailbox: (id: string) => invoke<ScrapeMailboxTest>("test_scrape_mailbox", { id }),
+  scrapeCodes: (request: ScrapeRequest) => invoke<ScrapeOutcome>("scrape_codes", { request }),
+  cancelCodeScrape: () => invoke<void>("cancel_code_scrape"),
 };
 
 export function errMsg(e: unknown): string {

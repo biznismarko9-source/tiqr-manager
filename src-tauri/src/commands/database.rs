@@ -71,7 +71,7 @@ pub(crate) fn switch_active_database_impl(state: &AppState, target_path: PathBuf
     // "changed" verdict it never earned.
     crate::commands::cloud_sync::flush_local_dirty(&conn_guard);
 
-    let is_new = !target_path.exists();
+    let is_new = !crate::files::exists(&target_path);
     // 2.110.0: with that account's own mail file attached (mail_store.rs).
     let new_conn = crate::db::open_live_connection(&target_path)?;
     crate::db::run_migrations(&new_conn)?;
@@ -100,6 +100,10 @@ pub fn switch_active_database(
     uid: String,
     legacy: bool,
 ) -> AppResult<DatabaseSwitchOutcome> {
+    // 2.118.0: a phone keeps every account in a file of its own - the one
+    // older shared file is a computer's history, and live sync fills the
+    // phone's.
+    let legacy = legacy && cfg!(not(target_arch = "wasm32"));
     let target_path = if legacy {
         crate::db::resolve_db_path(&app)?
     } else {
@@ -107,6 +111,7 @@ pub fn switch_active_database(
     };
     let outcome = switch_active_database_impl(&state, target_path)?;
     // 2.117.0: whose database is open is whose browser gets in (web_access.rs).
+    #[cfg(not(target_arch = "wasm32"))]
     crate::web_access::note_signed_in(&uid);
     Ok(outcome)
 }
@@ -226,6 +231,7 @@ mod tests {
         // toolchain on the machine these releases are built on. All 39 are
         // registered in db.rs's MIGRATIONS and all 39 apply to a fresh file,
         // which is the thing this count actually proves.
+        // 2.118.0: 48 -> 49. Migration 049 (a pull's own notes).
         // 2.116.1: 47 -> 48. Migration 048 (event pictures removed).
         // 2.116.0: 46 -> 47. Migration 047 (event pictures).
         // 2.112.0: 45 -> 46. Migration 046 (live sync bookkeeping).
@@ -239,7 +245,7 @@ mod tests {
         // not yet in CI. Deliberately still a HARDCODED number and not
         // `MIGRATIONS.len()`: derived from the same list it is checking, it
         // would always agree with itself and prove nothing.
-        assert_eq!(migration_count, 48, "a fresh per-account file must end up on the same schema version as every other file");
+        assert_eq!(migration_count, 49, "a fresh per-account file must end up on the same schema version as every other file");
         assert!(event_names(&conn).is_empty());
     }
 

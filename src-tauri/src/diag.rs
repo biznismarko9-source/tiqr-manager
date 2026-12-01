@@ -483,6 +483,6 @@ mod tests {
         assert!(!r.contains("A very private event name"));
         assert!(!r.contains("marko@example.com"));
         assert!(!r.contains("abcdef123456"));
-        assert!(r.contains("Schema: 48 migrations"));
+        assert!(r.contains("Schema: 49 migrations"), "2.118.0: 049 (pull notes)");
     }
 }

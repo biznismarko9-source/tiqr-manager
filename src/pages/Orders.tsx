@@ -22,6 +22,7 @@ import {
   TableSkeleton,
   Modal,
   ModalFooter,
+  NoteMark,
   PageHeader,
   Select,
   TabSwitcher,
@@ -608,6 +609,9 @@ export default function Orders() {
                     >
                       {o.code}
                     </Link>
+                    {/* 2.118.0: the narrow table has no Notes column - the
+                        note's mark stands in for it, the note on hover. */}
+                    {isNarrow && <NoteMark note={o.notes} className="ml-1" />}
                   </td>
                   <td className={isNarrow ? "td-c-narrow" : "td-c"} title={o.eventName}>
                     {/* 1.9.1: plain text, not a <Link> to Event Detail -

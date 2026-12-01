@@ -30,6 +30,8 @@ import {
   LoadingBlock,
   Modal,
   ModalFooter,
+  NoteMark,
+  NotesBlock,
   Select,
   Spinner,
   StatCard,
@@ -327,10 +329,8 @@ export default function OrderDetail() {
           <p className="section-title">Platform</p>
           <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">{order.platformName ?? "-"}</p>
         </div>
-        <div>
-          <p className="section-title">Notes</p>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{order.notes || "-"}</p>
-        </div>
+        {/* 2.118.0: the same markup, now the shared NotesBlock. */}
+        <NotesBlock notes={order.notes} />
         <div>
           <p className="section-title">Currency</p>
           <div className="mt-1 flex items-center gap-2">
@@ -531,7 +531,12 @@ export default function OrderDetail() {
                       />
                     </td>
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate font-medium text-slate-900 dark:text-slate-100`} title={t.code}>
-                      {t.code}
+                      {/* 2.118.0: a ticket's own note was visible only inside
+                          its edit form - now its mark sits by the code. */}
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate">{t.code}</span>
+                        <NoteMark note={t.notes} />
+                      </span>
                     </td>
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} whitespace-nowrap tabular-nums`}>
                       {order.eventDate ? formatDateNumeric(order.eventDate) : <span className="text-slate-400 dark:text-slate-500">TBD</span>}

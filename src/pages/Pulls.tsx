@@ -1,16 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import AiImportPanel from "../components/AiImportPanel";
 import PullRowsModal from "./PullRowsModal";
-import { isIsoDate, matchByName } from "../lib/aiImport";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, errMsg } from "../lib/api";
 import { useDataChanged } from "../lib/dataChanged";
 import type {
   OrderRecord,
   Platform,
   Pull,
-  PullEditInput,
-  PullInput,
   PullReceived,
   PullReceivedEditInput,
   PullReceivedInput,
@@ -38,6 +34,7 @@ import {
   StatusDots,
   Modal,
   ModalFooter,
+  NoteMark,
   PageHeader,
   SEGMENTED_TRACK,
   Select,
@@ -51,7 +48,15 @@ import { IconAlertTriangle, IconLink, IconPlus, IconSearch, IconTrash, IconUsers
 import { useToast } from "../lib/toast";
 import { useNarrowTables } from "../lib/useNarrowTables";
 import { useListTab } from "../lib/useListTab";
-import { feeTotals, isPullDone, isReceivedPullDone, soldCell } from "../lib/pullStatus";
+import {
+  feeTotals,
+  isPullDone,
+  isReceivedPullDone,
+  pullCompletionChecks,
+  pullWarningLabel,
+  PULL_WARNING_WINDOW_DAYS,
+  soldCell,
+} from "../lib/pullStatus";
 import { completionStatus } from "../lib/completion";
 import { quietly } from "../lib/diagnostics";
 
@@ -63,12 +68,8 @@ const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "CZK", "PLN", "HUF", "SEK", "NOK
 // only actually finished when both are. The order here is the order they are
 // shown in the table. Pulls (Received) has no completion-like field at all
 // yet, so it doesn't get this column.
-function pullCompletionChecks(p: Pull) {
-  return [
-    { label: "Paid", done: p.paid },
-    { label: "Transferred", done: p.transferDone },
-  ];
-}
+// 2.118.0: `pullCompletionChecks` lives in lib/pullStatus.ts now - Pull
+// Detail reads the same two checks.
 
 // Same safety-cap convention as Orders.tsx/Tickets.tsx/Sales.tsx - mirrors
 // the backend's own LIST_CAP (commands/pulls.rs, commands/pulls_received.rs)
@@ -114,7 +115,8 @@ const PULL_SORT_LABELS: Record<string, string> = {
 // marko had to fill in by hand. Local to this file only. Given-pulls only -
 // see this file's module doc comment for why received pulls have no
 // equivalent "transfer" concept.
-const WARNING_WINDOW_DAYS = 3;
+// 2.118.0: the number itself is in lib/pullStatus.ts, shared with Pull Detail.
+const WARNING_WINDOW_DAYS = PULL_WARNING_WINDOW_DAYS;
 
 type TransferFilter = "all" | "pending" | "done";
 type PullCategory = "given" | "received";
@@ -128,11 +130,7 @@ const PULL_TABS: { key: "active" | "completed"; label: string }[] = [
 ];
 
 
-function warningLabel(daysLeft: number): string {
-  if (daysLeft > 0) return `${daysLeft}d left`;
-  if (daysLeft === 0) return "Today!";
-  return `${Math.abs(daysLeft)}d overdue`;
-}
+const warningLabel = pullWarningLabel;
 
 /** Pulls (1.9.7, category toggle added 2.0.17): a toggle between pulls marko
  * did FOR other people ("Given" - the original feature, unchanged) and pulls
@@ -187,20 +185,21 @@ export default function Pulls() {
 /** Same lightweight section-grouping helper as Orders.tsx's own local
  * FormGroup - kept local here too rather than promoted to ui.tsx, same
  * reasoning as that file's comment (still only a handful of forms in the app
- * want this kind of sectioning). Shared by both PullFormModal and
- * PullReceivedFormModal below. */
+ * want this kind of sectioning). Used by PullReceivedFormModal below (and,
+ * until 2.118.0, the given pulls' PullFormModal). */
 
 // ---------------------------------------------------------------------------
 // Given pulls (1.9.7) - the original feature, unchanged by 2.0.17 beyond
 // being moved into its own component and gaining a "New Pull" button next to
 // its search/filter row instead of in a page-level header (now shared with
-// Received pulls above). A pull has no child entities (no tickets are
-// generated) so there's no separate Detail page - this owns both create and
-// edit via one shared PullFormModal below.
+// Received pulls above). 2.118.0: a row opens Pull Detail (`/pulls/:id`),
+// which owns editing and deleting one pull; this list owns creating
+// (PullRowsModal) and the bulk delete.
 // ---------------------------------------------------------------------------
 
 function GivenPulls() {
   const toast = useToast();
+  const navigate = useNavigate();
   const isNarrow = useNarrowTables();
   const [pulls, setPulls] = useState<Pull[] | null>(null);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
@@ -213,13 +212,10 @@ function GivenPulls() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [sortBy, setSortBy] = useState(lastPullsSortBy);
-  // undefined = modal closed, null = create mode, a Pull = edit mode.
-  const [modalPull, setModalPull] = useState<Pull | null | undefined>(undefined);
-  // 2.45.0: creating is the row form (PullRowsModal, several pulls at once);
-  // `modalPull` now only ever carries a pull being EDITED.
+  // 2.45.0: creating is the row form (PullRowsModal, several pulls at once).
+  // 2.118.0: editing and deleting one pull moved to its own page, Pull Detail
+  // (`/pulls/:id`) - a row click opens it, as on Events and Inventory.
   const [newOpen, setNewOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Pull | null>(null);
-  const [deleting, setDeleting] = useState(false);
   // 2.0.28: bulk-delete selection mode - marko's own request. No checkbox
   // column sitting there all the time; the "Delete" toggle button below
   // reveals it, and it disappears again the moment you confirm or cancel.
@@ -340,22 +336,6 @@ function GivenPulls() {
   useEffect(() => {
     setSelected(new Set());
   }, [tab]);
-
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await api.deletePull(deleteTarget.id);
-      toast.success(`Pull ${deleteTarget.code} deleted`);
-      setDeleteTarget(null);
-      setModalPull(undefined);
-      load(search);
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   const toggleTransferDone = async (p: Pull) => {
     try {
@@ -668,7 +648,7 @@ function GivenPulls() {
                         toggleOne(p.id);
                         return;
                       }
-                      setModalPull(p);
+                      navigate(`/pulls/${p.id}`);
                     }}
                   >
                     {selectionMode && (
@@ -688,8 +668,12 @@ function GivenPulls() {
                     >
                       {/* 2.30.0: the FULL code, same as everywhere else. 2.23.0 shortened
                           it to `#14` here and nowhere else, which is exactly the
-                          "one place has 91, another 0091" marko reported. */}
-                      {p.code}
+                          "one place has 91, another 0091" marko reported.
+                          2.118.0: the note's mark beside it, the note on hover. */}
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate">{p.code}</span>
+                        <NoteMark note={p.notes} />
+                      </span>
                     </td>
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate`} title={p.buyerName}>
                       {p.buyerName}
@@ -772,34 +756,7 @@ function GivenPulls() {
         }}
       />
 
-      {/* Editing keeps the original one-pull form - it carries fields the
-          create rows deliberately leave out (transfer done, paid). */}
-      <PullFormModal
-        open={!!modalPull}
-        pull={modalPull ?? null}
-        onClose={() => setModalPull(undefined)}
-        onSaved={() => {
-          setModalPull(undefined);
-          load(search);
-        }}
-        onRequestDelete={(p) => setDeleteTarget(p)}
-      />
-
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete this pull?"
-        message={
-          <>
-            This removes <strong>{deleteTarget?.code}</strong> ({deleteTarget?.buyerName} - {deleteTarget?.eventName})
-            permanently. This can't be undone.
-          </>
-        }
-        confirmLabel="Delete"
-        danger
-        busy={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {/* 2.118.0: no edit modal here any more - see Pull Detail. */}
 
       <ConfirmDialog
         open={confirmBulkDelete}
@@ -815,297 +772,10 @@ function GivenPulls() {
   );
 }
 
-function PullFormModal({
-  open,
-  pull,
-  onClose,
-  onSaved,
-  onRequestDelete,
-}: {
-  open: boolean;
-  pull: Pull | null;
-  onClose: () => void;
-  onSaved: (pull: Pull) => void;
-  onRequestDelete: (pull: Pull) => void;
-}) {
-  const toast = useToast();
-  const editing = pull !== null;
-  const [platforms, setPlatforms] = useState<Platform[]>([]);
-
-  const [buyerName, setBuyerName] = useState("");
-  const [eventName, setEventName] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [platformId, setPlatformId] = useState<number | null>(null);
-  const [section, setSection] = useState("");
-  const [rowLabel, setRowLabel] = useState("");
-  const [seat, setSeat] = useState("");
-  const [moreInfo, setMoreInfo] = useState("");
-  const [price, setPrice] = useState("");
-  const [currency, setCurrency] = useState("EUR");
-  const [customCurrency, setCustomCurrency] = useState(false);
-  const [transferDone, setTransferDone] = useState(false);
-  const [paid, setPaid] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    api.listPlatforms().then(setPlatforms).catch(quietly("Pulls: listPlatforms"));
-    if (pull) {
-      setBuyerName(pull.buyerName);
-      setEventName(pull.eventName);
-      setEventDate(pull.eventDate ?? "");
-      setQuantity(String(pull.quantity));
-      setPlatformId(pull.platformId);
-      setSection(pull.section ?? "");
-      setRowLabel(pull.rowLabel ?? "");
-      setSeat(pull.seat ?? "");
-      setMoreInfo(pull.moreInfo ?? "");
-      setPrice(centsToDecimalString(pull.priceCents));
-      setCurrency(pull.currency);
-      setCustomCurrency(!CURRENCIES.includes(pull.currency));
-      setTransferDone(pull.transferDone);
-      setPaid(pull.paid);
-    } else {
-      setBuyerName("");
-      setEventName("");
-      setEventDate("");
-      setQuantity("1");
-      setPlatformId(null);
-      setSection("");
-      setRowLabel("");
-      setSeat("");
-      setMoreInfo("");
-      setPrice("");
-      setCurrency("EUR");
-      setCustomCurrency(false);
-      setTransferDone(false);
-      setPaid(false);
-    }
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pull]);
-
-  const submit = async () => {
-    setError(null);
-    const q = parseInt(quantity, 10);
-    const priceCents = decimalStringToCents(price);
-
-    if (!buyerName.trim()) return setError("Buyer name is required");
-    if (!eventName.trim()) return setError("Event name is required");
-    if (!Number.isFinite(q) || q < 1) return setError("Quantity must be at least 1");
-    if (priceCents === null) return setError("Fee is not a valid amount");
-    if (!currency.trim()) return setError("Currency is required");
-
-    setSaving(true);
-    try {
-      if (editing && pull) {
-        const input: PullEditInput = {
-          buyerName: buyerName.trim(),
-          eventName: eventName.trim(),
-          eventDate: eventDate || null,
-          quantity: q,
-          platformId,
-          section: section.trim() || null,
-          rowLabel: rowLabel.trim() || null,
-          seat: seat.trim() || null,
-          moreInfo: moreInfo.trim() || null,
-          priceCents,
-          currency,
-          transferDone,
-          paid,
-        };
-        const updated = await api.updatePull(pull.id, input);
-        toast.success(`Pull ${updated.code} updated`);
-        onSaved(updated);
-      } else {
-        const input: PullInput = {
-          buyerName: buyerName.trim(),
-          eventName: eventName.trim(),
-          eventDate: eventDate || null,
-          quantity: q,
-          platformId,
-          section: section.trim() || null,
-          rowLabel: rowLabel.trim() || null,
-          seat: seat.trim() || null,
-          moreInfo: moreInfo.trim() || null,
-          priceCents,
-          currency,
-        };
-        const created = await api.createPull(input);
-        toast.success(`Pull ${created.code} created`);
-        onSaved(created);
-      }
-    } catch (e) {
-      setError(errMsg(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} title={editing ? `Edit ${pull?.code}` : "New pull"} width="max-w-2xl">
-      <div className="flex flex-col gap-4">
-        {/* 2.13.3: the same scanner Events, Orders and Sales already have -
-            marko asked for it here too. It fills the event, date, seats and
-            the rest off a screenshot; the buyer and his own fee stay his to
-            type, because neither is ever printed on a ticket. Nothing is
-            written until he presses Fill form, same as everywhere else. */}
-        {!editing && (
-          <AiImportPanel
-            kind="pull"
-            onApply={({ fields, group }) => {
-              if (fields.eventName) setEventName(fields.eventName);
-              if (isIsoDate(fields.eventDate)) setEventDate(fields.eventDate);
-              const platform = matchByName(platforms, fields.platform);
-              if (platform) setPlatformId(platform.id);
-              if (fields.currency) {
-                const code = fields.currency.trim().toUpperCase();
-                if (code) {
-                  setCurrency(code);
-                  setCustomCurrency(!CURRENCIES.includes(code));
-                }
-              }
-              if (group) {
-                if (group.quantity) setQuantity(group.quantity);
-                if (group.section) setSection(group.section);
-                if (group.row) setRowLabel(group.row);
-                // `pulls.seats` is one free-text column, not a row per ticket -
-                // so the expanded labels are joined rather than parsed.
-                if (group.seats.length > 0) setSeat(group.seats.join(", "));
-              }
-            }}
-          />
-        )}
-        <FormGroup title="Pull">
-          <Field label="For (buyer)" required hint="Who you're pulling these tickets for">
-            <Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} />
-          </Field>
-          <Field label="Quantity" required>
-            <Input type="number" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-          </Field>
-          <Field label="Event name" required hint="Free text - not linked to your Events list">
-            <Input value={eventName} onChange={(e) => setEventName(e.target.value)} />
-          </Field>
-          <Field label="Event date">
-            <Input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-          </Field>
-          <div className="col-span-2">
-            <LookupSelect
-              label="Platform"
-              options={platforms.filter((p) => p.kind === "purchase" || p.kind === "both")}
-              value={platformId}
-              onChange={setPlatformId}
-              onCreate={async (name) => {
-                const p = await api.createPlatform(name, "purchase");
-                setPlatforms((prev) => [...prev, p]);
-                return p;
-              }}
-            />
-          </div>
-        </FormGroup>
-
-        <FormGroup title="Seats & details">
-          <Field label="Section" hint="Optional - leave blank for general admission">
-            <Input value={section} onChange={(e) => setSection(e.target.value)} />
-          </Field>
-          <Field label="Row" hint="Optional">
-            <Input value={rowLabel} onChange={(e) => setRowLabel(e.target.value)} />
-          </Field>
-          <Field label="Seat" hint="Optional">
-            <Input value={seat} onChange={(e) => setSeat(e.target.value)} />
-          </Field>
-          <Field label="More info" hint="Optional - e.g. the email the tickets will arrive on">
-            <Textarea rows={2} value={moreInfo} onChange={(e) => setMoreInfo(e.target.value)} />
-          </Field>
-        </FormGroup>
-
-        <FormGroup title="Fee & tracking">
-          <Field label={`Your fee (${currency})`} required hint="What you earn for the pull - not the ticket price">
-            <Input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </Field>
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="label mb-1">Currency</span>
-              <button
-                type="button"
-                className="mb-1 text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
-                onClick={() => setCustomCurrency((c) => !c)}
-              >
-                {customCurrency ? "Choose from list" : "Other..."}
-              </button>
-            </div>
-            {customCurrency ? (
-              <Input
-                autoFocus
-                placeholder="e.g. AED"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-              />
-            ) : (
-              <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                {(CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </div>
-          <div className="col-span-2">
-            {editing ? (
-              // 2.31.0: both of the pull's checkboxes, in the same order the
-              // table shows them. A new pull still gets neither - it starts
-              // unpaid and untransferred, which is why this whole block is
-              // edit-only.
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className={CHECKBOX_CLASS}
-                    checked={paid}
-                    onChange={(e) => setPaid(e.target.checked)}
-                  />
-                  <span className="text-sm text-slate-700 dark:text-slate-300">Paid</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className={CHECKBOX_CLASS}
-                    checked={transferDone}
-                    onChange={(e) => setTransferDone(e.target.checked)}
-                  />
-                  <span className="text-sm text-slate-700 dark:text-slate-300">Transfer done</span>
-                </label>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                A warning appears automatically starting {WARNING_WINDOW_DAYS} days before the event date, and every
-                day after that, until this pull is marked as transferred.
-              </p>
-            )}
-          </div>
-        </FormGroup>
-      </div>
-
-      {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <ModalFooter>
-        {editing && pull && (
-          <Button variant="danger" className="mr-auto" onClick={() => onRequestDelete(pull)} disabled={saving}>
-            Delete
-          </Button>
-        )}
-        <Button variant="secondary" onClick={onClose} disabled={saving}>
-          Cancel
-        </Button>
-        <Button variant="primary" onClick={submit} disabled={saving}>
-          {saving ? "Saving..." : editing ? "Save changes" : "Create pull"}
-        </Button>
-      </ModalFooter>
-    </Modal>
-  );
-}
+// 2.118.0: PullFormModal (the one tall create/edit form, 1.9.7) is gone.
+// Creating has been PullRowsModal since 2.45.0; editing is PullEditModal on
+// Pull Detail (pages/PullDetail.tsx), the same fields without the headings
+// and hints that made it run off the screen.
 
 // ---------------------------------------------------------------------------
 // Received pulls (2.0.17) - the mirror direction: someone ELSE pulls tickets
@@ -1446,7 +1116,11 @@ function ReceivedPulls() {
                     className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate font-medium text-slate-900 dark:text-slate-100`}
                     title={`Added ${formatDate(p.createdAt)}`}
                   >
-                    {p.code}
+                    {/* 2.118.0: the note's mark, as on Given. */}
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate">{p.code}</span>
+                      <NoteMark note={p.notes} />
+                    </span>
                   </td>
                   <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate`} title={p.pullerName}>
                     {p.pullerName}
@@ -1713,6 +1387,7 @@ export function PullReceivedFormModal({
   const [currency, setCurrency] = useState("EUR");
   const [customCurrency, setCustomCurrency] = useState(false);
   const [moreInfo, setMoreInfo] = useState("");
+  const [notes, setNotes] = useState("");
   const [linkedOrder, setLinkedOrder] = useState<{ id: number; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1728,6 +1403,7 @@ export function PullReceivedFormModal({
       setCurrency(pull.currency);
       setCustomCurrency(!CURRENCIES.includes(pull.currency));
       setMoreInfo(pull.moreInfo ?? "");
+      setNotes(pull.notes ?? "");
       setLinkedOrder(pull.orderId && pull.orderCode ? { id: pull.orderId, code: pull.orderCode } : null);
     } else {
       setPullerName("");
@@ -1738,6 +1414,7 @@ export function PullReceivedFormModal({
       setCurrency("EUR");
       setCustomCurrency(false);
       setMoreInfo("");
+      setNotes("");
       setLinkedOrder(null);
     }
     setError(null);
@@ -1766,6 +1443,7 @@ export function PullReceivedFormModal({
           amountCents,
           currency,
           moreInfo: moreInfo.trim() || null,
+          notes: notes.trim() ? notes.trimEnd() : null,
           orderId: linkedOrder?.id ?? null,
         };
         const updated = await api.updatePullReceived(pull.id, input);
@@ -1780,6 +1458,7 @@ export function PullReceivedFormModal({
           amountCents,
           currency,
           moreInfo: moreInfo.trim() || null,
+          notes: notes.trim() ? notes.trimEnd() : null,
           orderId: linkedOrder?.id ?? null,
         };
         const created = await api.createPullReceived(input);
@@ -1853,6 +1532,12 @@ export function PullReceivedFormModal({
           <div className="col-span-2">
             <Field label="More info" hint="Optional">
               <Textarea rows={2} value={moreInfo} onChange={(e) => setMoreInfo(e.target.value)} />
+            </Field>
+          </div>
+          {/* 2.118.0: a note of its own, apart from More info. */}
+          <div className="col-span-2">
+            <Field label="Notes">
+              <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember about this pull" />
             </Field>
           </div>
           <div className="col-span-2">

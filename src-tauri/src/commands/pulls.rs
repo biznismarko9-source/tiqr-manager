@@ -24,7 +24,7 @@ const LIST_CAP: i64 = 5000;
 const BASE_SQL: &str = "
     SELECT p.id, p.code, p.buyer_name, p.event_name, p.event_date, p.quantity,
       p.platform_id, pl.name as platform_name, p.section, p.row_label, p.seat,
-      p.more_info, p.price_cents, p.currency, p.transfer_deadline, p.transfer_done,
+      p.more_info, p.notes, p.price_cents, p.currency, p.transfer_deadline, p.transfer_done,
       p.transfer_done_at, p.paid, p.paid_at, p.is_demo, p.created_at, p.updated_at
     FROM pulls p
     LEFT JOIN platforms pl ON pl.id = p.platform_id
@@ -44,6 +44,7 @@ fn map_pull(row: &Row) -> rusqlite::Result<Pull> {
         row_label: row.get("row_label")?,
         seat: row.get("seat")?,
         more_info: row.get("more_info")?,
+        notes: row.get("notes")?,
         price_cents: row.get("price_cents")?,
         currency: row.get("currency")?,
         transfer_deadline: row.get("transfer_deadline")?,
@@ -67,7 +68,8 @@ pub(crate) fn fetch_one(conn: &Connection, id: i64) -> AppResult<Pull> {
 }
 
 /// Free-text search across every field marko would actually recognize a
-/// pull by (buyer, event, own code, platform, section/row/seat, more info) -
+/// pull by (buyer, event, own code, platform, section/row/seat, more info,
+/// and since 2.118.0 its notes) -
 /// same `LIKE` OR-chain convention as list_orders_impl's search, just
 /// without a semi-join since pulls has no child rows to search through.
 ///
@@ -113,10 +115,11 @@ fn list_pulls_impl(
         if !q.is_empty() {
             sql.push_str(
                 " AND (p.buyer_name LIKE ? OR p.event_name LIKE ? OR p.code LIKE ? OR pl.name LIKE ? \
-                 OR p.section LIKE ? OR p.row_label LIKE ? OR p.seat LIKE ? OR p.more_info LIKE ?)",
+                 OR p.section LIKE ? OR p.row_label LIKE ? OR p.seat LIKE ? OR p.more_info LIKE ? \
+                 OR p.notes LIKE ?)",
             );
             let like = format!("%{q}%");
-            for _ in 0..8 {
+            for _ in 0..9 {
                 params_vec.push(Box::new(like.clone()));
             }
         }
@@ -176,6 +179,13 @@ fn validate_pull_fields(
     Ok(())
 }
 
+/// 2.118.0: a note that is only whitespace is no note - stored as NULL, so
+/// the list's note marker and the detail page's "-" agree with what was typed.
+/// Kept as typed otherwise: line breaks are part of a note.
+pub(crate) fn clean_notes(notes: Option<&str>) -> Option<String> {
+    notes.filter(|n| !n.trim().is_empty()).map(|n| n.trim_end().to_string())
+}
+
 pub(crate) fn create_pull_impl(conn: &Connection, input: &PullInput, is_demo: bool) -> AppResult<Pull> {
     validate_pull_fields(
         &input.buyer_name,
@@ -192,8 +202,8 @@ pub(crate) fn create_pull_impl(conn: &Connection, input: &PullInput, is_demo: bo
     };
     conn.execute(
         "INSERT INTO pulls (code, buyer_name, event_name, event_date, quantity, platform_id,
-           section, row_label, seat, more_info, price_cents, currency, is_demo)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+           section, row_label, seat, more_info, price_cents, currency, is_demo, notes)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![
             code,
             input.buyer_name.trim(),
@@ -208,6 +218,7 @@ pub(crate) fn create_pull_impl(conn: &Connection, input: &PullInput, is_demo: bo
             input.price_cents,
             input.currency,
             is_demo as i64,
+            clean_notes(input.notes.as_deref()),
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -295,6 +306,7 @@ pub(crate) fn update_pull_impl(conn: &Connection, id: i64, input: &PullEditInput
             buyer_name = ?1, event_name = ?2, event_date = ?3, quantity = ?4,
             platform_id = ?5, section = ?6, row_label = ?7, seat = ?8, more_info = ?9,
             price_cents = ?10, currency = ?11, transfer_done = ?12, paid = ?13,
+            notes = ?15,
             transfer_done_at = {transfer_done_at_sql},
             paid_at = {paid_at_sql},
             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -317,6 +329,7 @@ pub(crate) fn update_pull_impl(conn: &Connection, id: i64, input: &PullEditInput
             input.transfer_done as i64,
             input.paid as i64,
             id,
+            clean_notes(input.notes.as_deref()),
         ],
     )?;
     if updated == 0 {
@@ -419,6 +432,7 @@ mod tests {
             row_label: None,
             seat: None,
             more_info: None,
+            notes: None,
             price_cents: 1500,
             currency: "EUR".to_string(),
         }
@@ -438,6 +452,7 @@ mod tests {
             row_label: p.row_label.clone(),
             seat: p.seat.clone(),
             more_info: p.more_info.clone(),
+            notes: p.notes.clone(),
             price_cents: p.price_cents,
             currency: p.currency.clone(),
             transfer_done,
@@ -1028,6 +1043,51 @@ mod tests {
         assert_eq!(result.deleted_ids, vec![a.id]);
         assert_eq!(result.skipped.len(), 1);
         assert_eq!(result.skipped[0].id, 999_999);
+    }
+
+    // ---- notes (2.118.0) ---------------------------------------------------
+
+    #[test]
+    fn notes_are_stored_apart_from_more_info_and_edited_on_their_own() {
+        let conn = test_conn();
+        let mut input = base_input("Bighorn");
+        input.more_info = Some("hemlock@icloud.com".to_string());
+        input.notes = Some("Paid in cash\nCall before the transfer".to_string());
+        let p = create_pull_impl(&conn, &input, false).unwrap();
+        assert_eq!(p.more_info.as_deref(), Some("hemlock@icloud.com"));
+        assert_eq!(p.notes.as_deref(), Some("Paid in cash\nCall before the transfer"), "line breaks are kept");
+
+        let mut edit = edit_input_from(&p, false);
+        edit.notes = Some("Paid".to_string());
+        let p = update_pull_impl(&conn, p.id, &edit).unwrap();
+        assert_eq!(p.notes.as_deref(), Some("Paid"));
+        assert_eq!(p.more_info.as_deref(), Some("hemlock@icloud.com"), "editing the note leaves more info alone");
+
+        edit.notes = Some("   ".to_string());
+        let p = update_pull_impl(&conn, p.id, &edit).unwrap();
+        assert_eq!(p.notes, None, "a blank note is no note");
+    }
+
+    #[test]
+    fn a_pull_is_found_by_its_note() {
+        let conn = test_conn();
+        let mut input = base_input("Mia");
+        input.notes = Some("owes for two pulls".to_string());
+        let p = create_pull_impl(&conn, &input, false).unwrap();
+        create_pull_impl(&conn, &base_input("Tom"), false).unwrap();
+
+        let found = list_pulls_impl(&conn, Some("owes".to_string()), None, None, None, None).unwrap();
+        assert_eq!(found.iter().map(|x| x.id).collect::<Vec<_>>(), vec![p.id]);
+    }
+
+    #[test]
+    fn an_input_without_notes_still_reads() {
+        // An older frontend (or the other computer's) sends no `notes` key.
+        let input: PullInput = serde_json::from_value(serde_json::json!({
+            "buyerName": "Ann", "eventName": "Show", "quantity": 1, "priceCents": 100, "currency": "EUR"
+        }))
+        .unwrap();
+        assert_eq!(input.notes, None);
     }
 
     #[test]

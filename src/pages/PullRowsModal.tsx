@@ -40,6 +40,12 @@ import { quietly } from "../lib/diagnostics";
  * migrations/005_pulls.sql).
  *
  * Each row is one ordinary `api.createPull`, the same call the old form made.
+ *
+ * 2.118.0, marko: "chcel by som notes, keby som vedel pridat". The last column
+ * was headed "Notes" but filled `more_info` - the field the edit form calls
+ * "the email the tickets will arrive on" - so an address and a remark shared
+ * one cell. It is headed "More info" now, and Notes is a column of its own,
+ * stored in `pulls.notes` (migration 049).
  */
 
 type Row = {
@@ -54,6 +60,7 @@ type Row = {
   price: string;
   currency: string;
   moreInfo: string;
+  notes: string;
 };
 
 function blankRow(prev?: Row): Row {
@@ -71,6 +78,7 @@ function blankRow(prev?: Row): Row {
     price: prev?.price ?? "",
     currency: prev?.currency ?? "EUR",
     moreInfo: "",
+    notes: "",
   };
 }
 
@@ -161,6 +169,7 @@ export default function PullRowsModal({
           rowLabel: r.rowLabel.trim() || null,
           seat: r.seat.trim() || null,
           moreInfo: r.moreInfo.trim() || null,
+          notes: r.notes.trim() ? r.notes.trimEnd() : null,
           priceCents: decimalStringToCents(r.price) ?? 0,
           currency: r.currency.trim().toUpperCase(),
         };
@@ -231,7 +240,7 @@ export default function PullRowsModal({
       />
 
       <RowFormTable
-        head={["For whom", "Event", "Event date", "Qty", "Section", "Row", "Seats", "Platform", "Your fee", "Currency", "Notes"]}
+        head={["For whom", "Event", "Event date", "Qty", "Section", "Row", "Seats", "Platform", "Your fee", "Currency", "More info", "Notes"]}
         rightAlign={[3, 8]}
         onAdd={() => setRows((rs) => [...rs, blankRow(rs[rs.length - 1])])}
         addLabel="Add pull"
@@ -255,7 +264,10 @@ export default function PullRowsModal({
                 aria-label="Event"
               />
             </td>
-            <td className="td-c w-[150px]">
+            {/* 2.118.0: min widths - with Notes added the row is wider than a
+                smaller window, and the table scrolls rather than cut a date
+                or a currency code short. */}
+            <td className="td-c w-[150px] min-w-[150px]">
               <Input
                 type="date"
                 value={r.eventDate}
@@ -264,7 +276,7 @@ export default function PullRowsModal({
                 aria-label="Event date"
               />
             </td>
-            <td className="td-c w-[78px]">
+            <td className="td-c w-[78px] min-w-[64px]">
               <Input
                 /* 2.47.1: no stepper - see OrderRowsModal's Ks cell. */
                 inputMode="numeric"
@@ -311,7 +323,7 @@ export default function PullRowsModal({
                 aria-label="Your fee"
               />
             </td>
-            <td className="td-c w-[90px]">
+            <td className="td-c w-[90px] min-w-[90px]">
               {/* 2.49.0: the same picked list as New Order - see its comment. */}
               <Select
                 value={r.currency}
@@ -329,8 +341,16 @@ export default function PullRowsModal({
                 ))}
               </Select>
             </td>
-            <td className="td-c w-[150px]">
-              <Input value={r.moreInfo} onChange={(e) => patch(i, { moreInfo: e.target.value })} aria-label="Notes" />
+            <td className="td-c w-[150px] min-w-[120px]">
+              <Input
+                value={r.moreInfo}
+                onChange={(e) => patch(i, { moreInfo: e.target.value })}
+                placeholder="email"
+                aria-label="More info"
+              />
+            </td>
+            <td className="td-c w-[180px] min-w-[140px]">
+              <Input value={r.notes} onChange={(e) => patch(i, { notes: e.target.value })} aria-label="Notes" />
             </td>
             <RowRemove
               show={rows.length > 1}

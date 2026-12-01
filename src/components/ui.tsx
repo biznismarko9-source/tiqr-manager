@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { IconAlertTriangle, IconCalendarDays, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconCopy, IconPlus, IconTrendingDown, IconTrendingUp, IconX } from "./icons";
+import { IconAlertTriangle, IconCalendarDays, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconCopy, IconNote, IconPlus, IconTrendingDown, IconTrendingUp, IconX } from "./icons";
 import { createPortal } from "react-dom";
 import { formatDateNumeric } from "../lib/format";
 import type { TrendInfo } from "../lib/format";
@@ -1027,6 +1027,39 @@ export function InlineStatusSelect({
         ))}
       </select>
       <IconChevronDown className="pointer-events-none absolute right-1 top-1/2 h-3 w-3 -translate-y-1/2 opacity-60" />
+    </div>
+  );
+}
+
+/** 2.118.0, marko: "pridat notes ... a zobrazit vsade tak aby to tam pasovalo".
+ *  A record's note in a LIST: a small mark beside its name, the whole note on
+ *  hover. A column of its own would have to be funded out of the others (every
+ *  list's colgroup sums to 100), and most rows have no note - so nothing at all
+ *  is drawn when there is none, and the row keeps its height either way. */
+export function NoteMark({ note, className = "" }: { note: string | null | undefined; className?: string }) {
+  if (!note || !note.trim()) return null;
+  return (
+    <span
+      role="img"
+      aria-label={`Note: ${note}`}
+      title={note}
+      className={`inline-flex shrink-0 align-[-2px] text-slate-400 dark:text-slate-500 ${className}`}
+    >
+      <IconNote className="h-3.5 w-3.5" />
+    </span>
+  );
+}
+
+/** 2.118.0: a record's note on its DETAIL page - the label, then the note as
+ *  typed (its line breaks kept), or a dash. The same markup Order Detail's
+ *  Notes cell has used since 1.9.10, now in one place for every detail page. */
+export function NotesBlock({ notes, className = "" }: { notes: string | null | undefined; className?: string }) {
+  return (
+    <div className={className}>
+      <p className="section-title">Notes</p>
+      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700 dark:text-slate-300">
+        {notes && notes.trim() ? notes : "-"}
+      </p>
     </div>
   );
 }

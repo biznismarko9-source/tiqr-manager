@@ -158,6 +158,21 @@ pub(crate) fn install_triggers(conn: &Connection) -> rusqlite::Result<()> {
     if !ready {
         return Ok(());
     }
+    // 2.118.0: all of them in one write. Nearly two hundred statements were
+    // each a write of its own - on a phone each a trip to the browser's
+    // storage, seconds at every start - and a failure half way left some
+    // tables without theirs.
+    conn.execute_batch("SAVEPOINT live_sync_triggers")?;
+    match rebuild_triggers(conn) {
+        Ok(()) => conn.execute_batch("RELEASE live_sync_triggers"),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO live_sync_triggers; RELEASE live_sync_triggers");
+            Err(e)
+        }
+    }
+}
+
+fn rebuild_triggers(conn: &Connection) -> rusqlite::Result<()> {
     let on = "(SELECT seeded_at IS NOT NULL AND applying = 0 FROM sync_control WHERE id = 1)";
     let on_even_applying = "(SELECT seeded_at IS NOT NULL FROM sync_control WHERE id = 1)";
     let stamp = format!("UPDATE sync_control SET hlc = MAX({NOW_MS_SQL}, hlc + 1) WHERE id = 1;");
@@ -1203,12 +1218,12 @@ pub(crate) fn device_id(db_path: &Path) -> AppResult<String> {
     }
     let stem = db_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tiqr-manager".into());
     let file: PathBuf = db_path.with_file_name(format!("{stem}.device"));
-    let existing = std::fs::read_to_string(&file).ok().map(|s| s.trim().to_string());
+    let existing = crate::files::read_to_string(&file).ok().map(|s| s.trim().to_string());
     let id = match existing {
         Some(id) if id.len() >= 16 && id.chars().all(|c| c.is_ascii_hexdigit()) => id,
         _ => {
             let id: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
-            std::fs::write(&file, &id).map_err(|e| AppError::Io(format!("Couldn't save this computer's sync id: {e}")))?;
+            crate::files::write(&file, &id).map_err(|e| AppError::Io(format!("Couldn't save this computer's sync id: {e}")))?;
             id
         }
     };
@@ -2069,7 +2084,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "tiqr-live-merge-{}-{}.sqlite3",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         {
             let remote = Connection::open(&path).unwrap();
@@ -2127,7 +2142,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "tiqr-live-restore-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let copy = dir.join("copy.sqlite3");

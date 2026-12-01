@@ -162,6 +162,8 @@ fn map_sale_group(row: &Row) -> rusqlite::Result<SaleGroup> {
         paid_count: row.get("paid_count")?,
         is_demo: row.get("is_demo")?,
         seats: SeatEntry::parse_aggregate(row.get::<_, Option<String>>("seats_raw")?.as_deref()),
+        notes: row.get("notes")?,
+        note_count: row.get("note_count")?,
     })
 }
 
@@ -344,6 +346,11 @@ pub(crate) const GROUP_BASE_SELECT: &str = "
       SUM(CASE WHEN t.delivery_status = 'Delivered' THEN 1 ELSE 0 END) as delivered_count,
       SUM(CASE WHEN s.payment_status = 'paid' THEN 1 ELSE 0 END) as paid_count,
       MAX(s.is_demo) as is_demo,
+      -- 2.118.0: the sale's note for the list's note mark. New Sale writes
+      -- one note on every line, so this is nearly always that one note;
+      -- note_count says when a line was given another one since.
+      MAX(NULLIF(TRIM(s.notes), '')) as notes,
+      COUNT(DISTINCT NULLIF(TRIM(s.notes), '')) as note_count,
       -- 2.0.38: raw per-ticket seat data for the new Seats column - same
       -- encoding/parsing as orders.rs's own identical addition, see
       -- SeatEntry::parse_aggregate's doc comment (models.rs). Reuses the SAME
@@ -2108,6 +2115,27 @@ mod tests {
         assert_eq!(lines.len(), 100);
         let distinct_tickets: HashSet<i64> = lines.iter().map(|s| s.ticket_id).collect();
         assert_eq!(distinct_tickets.len(), 100, "no ticket duplicated within the group");
+    }
+
+    #[test]
+    fn a_sale_groups_note_is_the_one_its_lines_carry_and_counts_a_different_one() {
+        let mut conn = test_conn();
+        let tickets = seed_tickets(&mut conn, 3);
+        let mut input = batch_input(&tickets, 1000, "paid");
+        input.notes = Some("buyer wants PDFs".to_string());
+        let ids = create_sales_batch_impl(&mut conn, &input).unwrap();
+
+        let g = &all_groups(&conn)[0];
+        assert_eq!(g.notes.as_deref(), Some("buyer wants PDFs"));
+        assert_eq!(g.note_count, 1);
+
+        conn.execute("UPDATE sales SET notes = 'seat swapped' WHERE id = ?1", [ids[2]]).unwrap();
+        let g = &all_groups(&conn)[0];
+        assert_eq!(g.note_count, 2, "a line given another note since is counted");
+
+        conn.execute("UPDATE sales SET notes = '  '", []).unwrap();
+        let g = &all_groups(&conn)[0];
+        assert_eq!((g.notes.as_deref(), g.note_count), (None, 0), "blank notes are no notes");
     }
 
     #[test]
