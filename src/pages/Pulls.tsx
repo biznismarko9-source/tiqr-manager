@@ -16,6 +16,7 @@ import {
   decimalStringToCents,
   formatDate,
   formatDateNumeric,
+  formatDateTimeNumeric,
   formatMoney,
   formatSeatsSummary,
   summarizeBulkDeleteSkips,
@@ -561,11 +562,16 @@ function GivenPulls() {
               <colgroup>
                 {selectionMode && <col className="w-8" />}
                 <col className="w-[10.732%]" />
-                <col className="w-[9.146%]" />
-                <col className="w-[14.878%]" />
+                {/* 2.119.0: Created - the same width as Event date, taken from
+                    Event (2.478), Seats (2) and More info (4.181), the three
+                    columns that already truncate with the full text on hover.
+                    Still sums to 100. */}
                 <col className="w-[8.659%]" />
-                <col className="w-[9.634%]" />
-                <col className="w-[16.561%]" />
+                <col className="w-[9.146%]" />
+                <col className="w-[12.4%]" />
+                <col className="w-[8.659%]" />
+                <col className="w-[7.634%]" />
+                <col className="w-[12.38%]" />
                 <col className="w-[4.39%]" />
                 <col className="w-[10%]" />
                 {/* 2.32.0: Paid and Done merged into one column. 7% for the
@@ -583,15 +589,19 @@ function GivenPulls() {
               <colgroup>
                 {selectionMode && <col className="w-8" />}
                 <col className="w-[8.375%]" />
+                {/* 2.119.0: Created, as wide as Event date. The 6.884 comes
+                    from More info (2.86), Platform (2.518) and Warning
+                    (1.506). Still sums to 100. */}
+                <col className="w-[6.884%]" />
                 <col className="w-[10.22%]" />
                 <col className="w-[11.527%]" />
                 <col className="w-[6.884%]" />
                 <col className="w-[6.175%]" />
-                <col className="w-[13.36%]" />
+                <col className="w-[10.5%]" />
                 <col className="w-[3.691%]" />
-                <col className="w-[11.018%]" />
+                <col className="w-[8.5%]" />
                 <col className="w-[7.807%]" />
-                <col className="w-[8.943%]" />
+                <col className="w-[7.437%]" />
                 {/* 2.32.0: merged, same as the narrow colgroup above. 5.5 for
                     the pair; the 2.448 freed goes back to More info and
                     Platform, 1.224 each. */}
@@ -614,6 +624,7 @@ function GivenPulls() {
                   </th>
                 )}
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Pull</th>
+                <th className={isNarrow ? "th-c-narrow" : "th-c"}>Created</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>For</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Event</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Event date</th>
@@ -664,7 +675,7 @@ function GivenPulls() {
                     )}
                     <td
                       className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate font-medium text-slate-900 dark:text-slate-100`}
-                      title={`${p.code} · added ${formatDate(p.createdAt)}`}
+                      title={p.code}
                     >
                       {/* 2.30.0: the FULL code, same as everywhere else. 2.23.0 shortened
                           it to `#14` here and nowhere else, which is exactly the
@@ -675,6 +686,7 @@ function GivenPulls() {
                         <NoteMark note={p.notes} />
                       </span>
                     </td>
+                    <CreatedCell createdAt={p.createdAt} narrow={isNarrow} />
                     <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate`} title={p.buyerName}>
                       {p.buyerName}
                     </td>
@@ -1041,8 +1053,11 @@ function ReceivedPulls() {
               <colgroup>
                 {selectionMode && <col className="w-8" />}
                 <col className="w-[11.707%]" />
+                {/* 2.119.0: Created, as wide as Event date, all of it from
+                    Event. Still sums to 100. */}
+                <col className="w-[8.659%]" />
                 <col className="w-[9.146%]" />
-                <col className="w-[28.78%]" />
+                <col className="w-[20.121%]" />
                 <col className="w-[8.659%]" />
                 <col className="w-[4.39%]" />
                 <col className="w-[10%]" />
@@ -1053,8 +1068,10 @@ function ReceivedPulls() {
               <colgroup>
                 {selectionMode && <col className="w-8" />}
                 <col className="w-[9.084%]" />
+                {/* 2.119.0: Created, all of it from Event. */}
+                <col className="w-[6.884%]" />
                 <col className="w-[10.22%]" />
-                <col className="w-[31.028%]" />
+                <col className="w-[24.144%]" />
                 <col className="w-[6.884%]" />
                 <col className="w-[3.691%]" />
                 <col className="w-[7.807%]" />
@@ -1077,6 +1094,7 @@ function ReceivedPulls() {
                   </th>
                 )}
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Pull</th>
+                <th className={isNarrow ? "th-c-narrow" : "th-c"}>Created</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>From</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Event</th>
                 <th className={isNarrow ? "th-c-narrow" : "th-c"}>Event date</th>
@@ -1114,7 +1132,7 @@ function ReceivedPulls() {
                   )}
                   <td
                     className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate font-medium text-slate-900 dark:text-slate-100`}
-                    title={`Added ${formatDate(p.createdAt)}`}
+                    title={p.code}
                   >
                     {/* 2.118.0: the note's mark, as on Given. */}
                     <span className="flex min-w-0 items-center gap-1">
@@ -1122,6 +1140,7 @@ function ReceivedPulls() {
                       <NoteMark note={p.notes} />
                     </span>
                   </td>
+                  <CreatedCell createdAt={p.createdAt} narrow={isNarrow} />
                   <td className={`${isNarrow ? "td-c-narrow" : "td-c"} truncate`} title={p.pullerName}>
                     {p.pullerName}
                   </td>
@@ -1203,6 +1222,22 @@ function ReceivedPulls() {
         onConfirm={confirmDeleteSelected}
       />
     </>
+  );
+}
+
+/** 2.119.0, marko: "pridaj do pulls taktiez automaticky datum, keby bol ten
+ * pull vytvoreny". The day the pull was saved in TIQR, from `created_at`,
+ * which the database stamps on every pull, given or received, when it is
+ * first saved - nothing to fill in. Muted, so it never reads as the Event date two columns over; the time
+ * is on hover. One cell for Given and Received. */
+function CreatedCell({ createdAt, narrow }: { createdAt: string; narrow: boolean }) {
+  return (
+    <td
+      className={`${narrow ? "td-c-narrow" : "td-c"} whitespace-nowrap text-slate-500 dark:text-slate-400`}
+      title={`Created ${formatDateTimeNumeric(createdAt)}`}
+    >
+      {formatDateNumeric(createdAt)}
+    </td>
   );
 }
 
@@ -1548,6 +1583,11 @@ export function PullReceivedFormModal({
         </FormGroup>
       </div>
 
+      {/* 2.119.0: when it was saved - a received pull has no page of its own,
+          so the list's Created column is repeated here with the time. */}
+      {editing && pull && (
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Created {formatDateTimeNumeric(pull.createdAt)}</p>
+      )}
       {error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
       <ModalFooter>
         {editing && pull && (

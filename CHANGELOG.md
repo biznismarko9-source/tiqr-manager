@@ -16,13 +16,35 @@ backfilled here, consistent with this file's own existing policy below;
 read the matching `REDESIGN-X.Y.Z-REPORT.md`/`*-REPORT.md` for any of
 those directly.)
 
+## 2.119.0 - Dátum vytvorenia pri pulloch
+
+Report: `history/REDESIGN-2.119.0-REPORT.md`. marko: „pridaj do pulls taktiez
+automaticky datum, keby bol ten pull vytvoreny“.
+
+- Pulls (Given aj Received): nový stĺpec **Created** hneď za kódom, dátum
+  bledší ako Event date, čas po prejdení myšou (`CreatedCell`). Dátum dáva
+  databáza sama (`created_at`, od 005/011), nič sa nevypĺňa. Oba colgroupy
+  oboch tabuliek prepočítané, každý dáva 100 %.
+- Pull Detail: **Created** s dátumom a časom ako prvý údaj v karte. Riadok
+  dole ukazuje už len „Last changed“, a len keď sa líši.
+- Úprava prijatého pullu: „Created …“ nad tlačidlami.
+- `formatDateTimeNumeric` v `lib/format.ts` (+ `format.test.ts`, 3 testy).
+  Oprava popri tom: dátum pri Paid/Transferred v Pull Detail bral UTC deň
+  (`slice(0, 10)`), takže odškrtnutie o 00:30 ukázalo predošlý deň.
+- Vydanie: tag `v2.118.0` sa na GitHub nikdy nedostal, takže 2.119.0 je prvé
+  zostavenie po 2.117.0 a obsahuje všetko z 2.118.0. Zip 2.118.0 sa už nesmie
+  spustiť (prepísal by main späť na 2.118.0); `release.ps1` v zipe 2.119.0
+  zastaví, keď je main novší ako zip.
+- `npm test` 64, tsc, `npm run build`. Bez zmien v Ruste okrem verzie.
+
 ## 2.118.0 - Detail pullu, poznámky všade, Scrape codes, TIQR v mobile
 
 Report: `history/REDESIGN-2.118.0-REPORT.md`. Patria sem tri veci z vetiev
 `claude/sync-crash-on-startup-yf8xtc` a `claude/determined-wright-x0odap`.
-Prvé vydanie, ktoré Claude dal na GitHub sám (commit na main + tag), na
-marka želanie: „vzdy mi posielaj tieto zip files + rovno rob update na
-githube".
+Prvé vydanie, ktoré Claude dal na GitHub sám, na markovo želanie: „vzdy mi
+posielaj tieto zip files + rovno rob update na githube". Commit na main
+(`9b54277`) pushol Claude, tag `v2.118.0` GitHub z cloudovej relácie odmietol
+(403), takže ho pridáva `1-CLICK-UPDATE.bat` zo zipu.
 
 **Detail pullu** (`src/pages/PullDetail.tsx`, `/pulls/:id`). marko: „ked si
 to preklikes, vyzera to takto, chcel by som to zmenit tak ako je napriklad v

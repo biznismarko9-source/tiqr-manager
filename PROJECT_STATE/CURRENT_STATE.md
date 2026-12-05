@@ -30,9 +30,11 @@ no server of TIQR's own, the server is just one more computer of marko's.
 
 ## Version
 
-**2.118.0** (released 2026-12-01 straight from a cloud session - see
-"Current focus"). The paragraph below was written for 2.117.0 and still
-describes where the number lives.
+**2.119.0** (2026-12-05, published from a cloud session like 2.118.0 - see
+"Current focus"; 2.118.0's tag was never pushed, so 2.119.0 is the first
+build users get after 2.117.0 and carries everything 2.118.0 had). The
+paragraph below was written for 2.117.0 and still describes where the
+number lives.
 
 **2.117.0**, consistent across `package.json`, `src-tauri/tauri.conf.json`,
 `src-tauri/Cargo.toml`, and - in the release zip, no longer in the
@@ -2660,19 +2662,61 @@ itself before this release and still is not.
 
 ## Current focus / most recent work
 
+**2.119.0 - Created date on pulls** (report:
+`history/REDESIGN-2.119.0-REPORT.md`). marko, 2026-12-05: "pridaj do pulls
+taktiez automaticky datum, keby bol ten pull vytvoreny".
+
+* Nothing new in the database: `created_at` has been stamped by SQLite
+  (`strftime('%Y-%m-%dT%H:%M:%fZ','now')`, UTC) on every pull since 005 and
+  every received pull since 011, and both models already sent it as
+  `createdAt`. It was only ever shown as a hover on the code. Now:
+  - **Pulls (Given and Received)**: a **Created** column right after Pull,
+    `CreatedCell` in `Pulls.tsx` - the numeric date, muted so it never reads
+    as Event date, the time on hover. Both colgroups of both tables changed;
+    each still sums to 100 (widths in the comments). Measured at 1080, 1366,
+    1648, 1650 and 1920 px with the 176 px rail: no header or untruncated cell
+    overflows, no page scroll.
+  - **Pull Detail**: Created is the first fact (date and time); the old
+    "Added ... · last changed ..." line is now only "Last changed ..." and
+    only when it differs.
+  - **Received pull form** (edit): "Created ..." above the buttons - received
+    pulls still have no page of their own.
+* `formatDateTimeNumeric` (`lib/format.ts`, test `format.test.ts`): the
+  numeric date plus 24-hour local time. Local on purpose: Pull Detail's
+  Paid/Transferred date used `at.slice(0, 10)`, the UTC day, so a tick at
+  00:30 in Bratislava showed the day before - it now passes the whole
+  timestamp to `formatDateNumeric`, which reads it in local time.
+* Sheet-synced pulls: `created_at` is when sync first wrote the row, not a
+  date from the sheet (the sheet has none).
+* **Release.** 2.118.0's tag never reached GitHub (403 from the session, and
+  marko had not run that zip's bat), so main went 2.118.0 -> 2.119.0 with no
+  2.118.0 build. **The 2.118.0 zip must not be run any more**: its
+  `release.ps1` mirrors its own folder over main and would put 2.118.0 back
+  on top of 2.119.0. The 2.119.0 `release.ps1` adds the guard that one lacks:
+  it reads main's `package.json` after the clone and stops when main is
+  already newer than the zip.
+
 **2.118.0 - Pull Detail, notes everywhere, Scrape codes, the phone build**
 (report: `history/REDESIGN-2.118.0-REPORT.md`). Three lines of work on top of
 2.117.0, merged on `claude/determined-wright-x0odap`:
 
 * **How it was released (new).** marko, 2026-12-01: "vzdy mi posielaj tieto
-  zip files + rovno rob update na githube". So the session itself did what
-  `release.ps1` does - a commit on main whose tree is the branch's, tag
-  `v2.118.0`, push - after a manual "Run workflow" test build of the branch
-  passed, and still sent the usual zip. The zip's `release.ps1` was REWRITTEN
+  zip files + rovno rob update na githube". So the session itself pushed what
+  `release.ps1` would commit: `9b54277` on main, its tree identical to this
+  branch's at `cf5daa9`, 0 deletions. **The tag push was refused (HTTP 403)**
+  - a cloud session here may push branches, main included, but not tags - so
+  the zip's 1-CLICK-UPDATE.bat adds `v2.118.0` from marko's machine; the tag
+  is what starts the installer build. The zip's `release.ps1` was REWRITTEN
   from RELEASE.md's description (the real one only ever lived in the zips,
-  never in git, and the link to the last zip needs a claude.ai login): it
-  stops with "already on GitHub" when main already holds the folder's
-  contents, so running the .bat after the session published is harmless.
+  never in git, and the link to the last zip needs a claude.ai login): when
+  main already holds the folder it pushes only a missing tag, and when the tag
+  is there too it says "Already on GitHub" and stops.
+  Before that, a manual "Run workflow" test build of the branch: Windows
+  compiled and bundled both installers, then failed only at updater signing
+  (see KNOWN_BUGS); macOS and the CI Rust tests never got a runner (GitHub
+  capacity) and were cancelled. 2.118.0's only new crates are pure Rust
+  (async-imap, imap-proto, mail-parser); the TLS stack already shipped in
+  2.117.0 on both platforms.
 
 * **Where the code lives.** The phone build (`5bbade6`..`5a35781`) and Scrape
   codes (`2a21a51`) are on `claude/sync-crash-on-startup-yf8xtc`. Scrape codes
