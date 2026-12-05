@@ -9,6 +9,7 @@ import {
   decimalStringToCents,
   formatDate,
   formatDateNumeric,
+  formatDateTimeNumeric,
   formatMoney,
   formatSeatLocation,
 } from "../lib/format";
@@ -189,7 +190,10 @@ export default function PullDetail() {
       </div>
 
       <Card className="mb-6 p-4">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {/* 2.119.0: Created joins the facts - the date the pull was saved,
+            stamped by the database, with the time. */}
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <Fact label="Created">{formatDateTimeNumeric(pull.createdAt)}</Fact>
           <Fact label="For">{pull.buyerName}</Fact>
           <Fact label="Seats">{formatSeatLocation(pull.section, pull.rowLabel, pull.seat)}</Fact>
           <Fact label="Platform">{pull.platformName ?? "-"}</Fact>
@@ -232,10 +236,9 @@ export default function PullDetail() {
         </div>
       </Card>
 
-      <p className="text-xs text-slate-500 dark:text-slate-400">
-        Added {formatDate(pull.createdAt)}
-        {pull.updatedAt !== pull.createdAt ? ` · last changed ${formatDate(pull.updatedAt)}` : ""}
-      </p>
+      {pull.updatedAt !== pull.createdAt && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">Last changed {formatDateTimeNumeric(pull.updatedAt)}</p>
+      )}
 
       <PullEditModal
         open={editOpen}
@@ -312,7 +315,7 @@ function FlagToggle({
       />
       <span className="text-sm text-slate-700 dark:text-slate-300">
         {label}
-        {done && at ? <span className="text-slate-500 dark:text-slate-400"> · {formatDateNumeric(at.slice(0, 10))}</span> : null}
+        {done && at ? <span className="text-slate-500 dark:text-slate-400"> · {formatDateNumeric(at)}</span> : null}
       </span>
     </label>
   );

@@ -210,6 +210,21 @@ export function formatDateNumeric(iso: string | null | undefined): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
+/** 2.119.0: formatDateNumeric plus the local time - "20.11.2026 09:05",
+ * 24-hour, zero-padded, never locale-dependent, for the same reason as the
+ * date alone. For a full timestamp (`created_at`, `paid_at`, ...), which the
+ * database stores in UTC: the day and time shown are the computer's own, so
+ * a pull saved at 00:30 in Bratislava reads as that day, not the one before.
+ * A plain "YYYY-MM-DD" has no time to show and comes back as the date alone. */
+export function formatDateTimeNumeric(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  if (iso.length <= 10) return formatDateNumeric(iso);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${formatDateNumeric(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** 1.8.2: combines a ticket's section/row/seat into one compact string for
  * Sale Detail's merged "Seat" column (was 3 separate columns). Omits
  * whichever parts are null (general-admission tickets often have none) and
