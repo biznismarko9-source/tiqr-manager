@@ -16,6 +16,23 @@ backfilled here, consistent with this file's own existing policy below;
 read the matching `REDESIGN-X.Y.Z-REPORT.md`/`*-REPORT.md` for any of
 those directly.)
 
+## 2.121.0 - Scrape codes: do 5000 mailov
+
+Report: `history/REDESIGN-2.121.0-REPORT.md`. marko: „pridaj citanie do 5000
+mailov“.
+
+- „Emails to read“ ponúka aj **2500** a **5000** (doteraz najviac 1000).
+  Backend: `MAX_LIMIT` 1000 → 5000, `MAX_LOOKED_AT` (koľko hlavičiek sa
+  najviac prezrie) 25 000 → 100 000. Pri viac ako 1000 hint povie, že to
+  potrvá pár minút.
+- 5000 bežných presale mailov je rádovo stovky MB, Gmail dovolí cez IMAP
+  stiahnuť asi 2,5 GB denne.
+- Vydanie: 2.120.0 (Spam) sa nezostavila, tag sa na GitHub nedostal a zip
+  nebol spustený. 2.121.0 obsahuje aj ju. Zip 2.120.0 by sa zastavil sám
+  (main je novší).
+- `cargo test` code_scrape 31 (nový: 1200 mailov, prečíta 1100, najnovšie
+  prvé), `npm test` 64, tsc, `npm run build`.
+
 ## 2.120.0 - Scrape codes číta aj Spam
 
 Report: `history/REDESIGN-2.120.0-REPORT.md`. marko: „vies prosim urobit code

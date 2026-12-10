@@ -25,7 +25,8 @@ const FORM_KEY = "tiqr-scrape-codes-form";
 // 2.120.0: Spam is read too unless unticked - a form saved before keeps it on.
 const DEFAULT_FORM: Form = { subject: "", from: "", beforeCode: "", limit: 100, days: 7, includeSpam: true };
 
-const LIMITS = [25, 50, 100, 250, 500, 1000];
+// 2.121.0: up to 5000 (code_scrape.rs MAX_LIMIT), "pridaj citanie do 5000 mailov".
+const LIMITS = [25, 50, 100, 250, 500, 1000, 2500, 5000];
 const AGES: [number, string][] = [
   [1, "1 day"],
   [3, "3 days"],
@@ -226,7 +227,12 @@ export default function ScrapeCodes() {
             <Field label="From (optional)" hint="Who sends it - ticketmaster, livenation...">
               <Input value={form.from} onChange={(e) => set({ from: e.target.value })} placeholder="ticketmaster" />
             </Field>
-            <Field label="Emails to read" hint={form.includeSpam ? "In each mailbox, Spam included, newest first." : "In each mailbox, newest first."}>
+            <Field
+              label="Emails to read"
+              hint={`In each mailbox, ${form.includeSpam ? "Spam included, " : ""}newest first.${
+                form.limit > 1000 ? " This many takes a few minutes." : ""
+              }`}
+            >
               <Select value={form.limit} onChange={(e) => set({ limit: Number(e.target.value) })}>
                 {LIMITS.map((n) => (
                   <option key={n} value={n}>

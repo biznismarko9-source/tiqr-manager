@@ -30,8 +30,9 @@ no server of TIQR's own, the server is just one more computer of marko's.
 
 ## Version
 
-**2.120.0** (2026-12-10, main from a cloud session, the tag from the zip's
-`1-CLICK-UPDATE.bat`, as for 2.119.0 - see "Current focus"). 2.119.0 was
+**2.121.0** (2026-12-10, main from a cloud session, the tag from the zip's
+`1-CLICK-UPDATE.bat`, as for 2.119.0 - see "Current focus"; 2.120.0 was
+never tagged, so 2.121.0 carries it). 2.119.0 was
 published 2026-12-08 (Windows and macOS built, verify-release green; the
 run shows failure only because the non-gating "Rust tests" job never got a
 macOS runner, twice). 2.118.0's tag was never pushed, so 2.119.0 was the
@@ -2663,6 +2664,16 @@ itself before this release and still is not.
   logs, etc).
 
 ## Current focus / most recent work
+
+**2.121.0 - Scrape codes reads up to 5000 mails** (report:
+`history/REDESIGN-2.121.0-REPORT.md`). marko, 2026-12-10: "pridaj citanie
+do 5000 mailov". `MAX_LIMIT` 1000 -> 5000 and `MAX_LOOKED_AT` 25,000 ->
+100,000 in `code_scrape.rs`; the screen's `LIMITS` gain 2500 and 5000, and
+the hint says that more than 1000 takes a few minutes. Batches unchanged
+(headers 250, bodies 20, 1 MB a mail at most). Test: 1200 mails, 1100 read,
+newest first. Released as 2.121.0 rather than a changed 2.120.0: 2.120.0's
+zip was already sent, and with the same version its `release.ps1` would
+mirror the older folder over main; with main at 2.121.0 its guard stops it.
 
 **2.120.0 - Scrape codes reads Spam too** (report:
 `history/REDESIGN-2.120.0-REPORT.md`). marko, 2026-12-10: "vies prosim
