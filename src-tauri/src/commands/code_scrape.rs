@@ -32,6 +32,17 @@
 //! sender as written - accents and case folded, every word has to appear -
 //! because a server's own search matches whole words only ("presal" finds
 //! nothing on Gmail).
+//!
+//! ## Spam (2.120.0)
+//! Asked for in these words: "urobit code scraper aj na maily v spame".
+//! Gmail's All Mail holds everything but Spam and Trash, and a server without
+//! an all-mail folder is read from its inbox - so a presale mail a filter put
+//! in Spam was never seen. Now the Spam folder is read as well, unless the
+//! screen says not to: the server's own \Junk folder, or one named Spam or
+//! Junk. Its mail is looked at like the rest - EXAMINE, BODY.PEEK, nothing
+//! moved out of Spam - and the newest mails of both folders together make up
+//! the number asked for. A code from Spam says so. A mailbox that shows no
+//! Spam folder over IMAP is still read, with a word on why Spam was not.
 use crate::commands::mail_facts::fold_words;
 use crate::commands::sheets_sync::{get_setting, set_setting};
 use crate::db::AppState;
@@ -310,29 +321,101 @@ where
     }
 }
 
-/// All mail where the server keeps it in one place (Gmail's "All Mail", by
-/// whatever name the account's language gives it), else the inbox.
-async fn open_all_mail<S>(session: &mut Session<S>) -> AppResult<(String, u32)>
+/// A folder as the server lists it - only what choosing one needs, so the
+/// choice is testable without a server.
+#[derive(Debug, Clone)]
+struct Listed {
+    name: String,
+    delimiter: Option<String>,
+    /// RFC 6154 \All - every mail in one place (Gmail's All Mail).
+    all: bool,
+    /// RFC 6154 \Junk - the server's own Spam folder.
+    junk: bool,
+    selectable: bool,
+}
+
+impl Listed {
+    fn of(n: &async_imap::types::Name) -> Self {
+        let has = |want: fn(&NameAttribute) -> bool| n.attributes().iter().any(want);
+        Listed {
+            name: n.name().to_string(),
+            delimiter: n.delimiter().map(str::to_string),
+            all: has(|a| matches!(a, NameAttribute::All)),
+            junk: has(|a| matches!(a, NameAttribute::Junk)),
+            selectable: !has(|a| matches!(a, NameAttribute::NoSelect)),
+        }
+    }
+
+    /// The folder's own name, without the folders it is in: "Spam" of
+    /// "[Gmail]/Spam", lower case.
+    fn leaf(&self) -> String {
+        let leaf = match self.delimiter.as_deref().filter(|d| !d.is_empty()) {
+            Some(d) => self.name.rsplit(d).next().unwrap_or(&self.name),
+            None => &self.name,
+        };
+        leaf.trim().to_lowercase()
+    }
+}
+
+/// Names a Spam folder goes by on a server that does not mark it \Junk.
+const SPAM_NAMES: &[&str] = &["spam", "junk", "junk e-mail", "junk email", "junk mail", "bulk", "bulk mail"];
+
+/// Where a mailbox's mail is read from.
+#[derive(Debug, Clone, PartialEq)]
+struct Folders {
+    /// All mail where the server keeps it in one place (Gmail's "All Mail",
+    /// by whatever name the account's language gives it), else the inbox.
+    main: String,
+    /// The Spam folder, which Gmail's All Mail leaves out. `None`: the server
+    /// shows none over IMAP.
+    spam: Option<String>,
+}
+
+fn choose_folders(listed: &[Listed]) -> Folders {
+    let main = listed
+        .iter()
+        .find(|l| l.all && l.selectable)
+        .map(|l| l.name.clone())
+        .unwrap_or_else(|| "INBOX".to_string());
+    let spam = listed
+        .iter()
+        .find(|l| l.junk && l.selectable)
+        .or_else(|| listed.iter().find(|l| l.selectable && SPAM_NAMES.contains(&l.leaf().as_str())))
+        .map(|l| l.name.clone())
+        .filter(|s| *s != main);
+    Folders { main, spam }
+}
+
+async fn list_folders<S>(session: &mut Session<S>) -> AppResult<Folders>
 where
     S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     let names: Vec<async_imap::types::Name> =
         within(async { session.list(Some(""), Some("*")).await?.try_collect().await }, "listing its folders").await?;
-    let folder = names
-        .iter()
-        .find(|n| n.attributes().iter().any(|a| matches!(a, NameAttribute::All)))
-        .map(|n| n.name().to_string())
-        .unwrap_or_else(|| "INBOX".to_string());
-    // EXAMINE: the read-only way in.
-    let opened = within(session.examine(&folder), "opening it").await?;
-    Ok((folder, opened.exists))
+    Ok(choose_folders(&names.iter().map(Listed::of).collect::<Vec<_>>()))
 }
+
+/// EXAMINE: the read-only way in. How many mails the folder holds.
+async fn examine<S>(session: &mut Session<S>, folder: &str) -> AppResult<u32>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    Ok(within(session.examine(folder), &format!("opening {folder}")).await?.exists)
+}
+
+/// Said when Spam was asked for and the mailbox shows none over IMAP.
+const NO_SPAM_FOLDER: &str = "No Spam folder over IMAP, so Spam was not read.";
+/// What a Gmail mailbox needs for its Spam to show over IMAP.
+const GMAIL_SPAM_HINT: &str = " In Gmail: Settings, See all settings, Labels, and tick Show in IMAP next to Spam.";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScrapeMailboxTest {
     pub folder: String,
     pub messages: u32,
+    /// `None`: the mailbox shows no Spam folder over IMAP.
+    pub spam_folder: Option<String>,
+    pub spam_messages: u32,
 }
 
 #[tauri::command]
@@ -342,9 +425,14 @@ pub async fn test_scrape_mailbox(state: State<'_, AppState>, id: String) -> AppR
         with_password(&conn, &id)?
     };
     let mut session = connect(&mailbox, &password).await?;
-    let (folder, messages) = open_all_mail(&mut session).await?;
+    let folders = list_folders(&mut session).await?;
+    let messages = examine(&mut session, &folders.main).await?;
+    let spam_messages = match &folders.spam {
+        Some(f) => examine(&mut session, f).await?,
+        None => 0,
+    };
     let _ = session.logout().await;
-    Ok(ScrapeMailboxTest { folder, messages })
+    Ok(ScrapeMailboxTest { folder: folders.main, messages, spam_folder: folders.spam, spam_messages })
 }
 
 // ---------------------------------------------------------------------------
@@ -365,10 +453,17 @@ pub struct ScrapeRequest {
     /// the rules alone do not read right. Empty: the rules decide.
     #[serde(default)]
     pub before_code: String,
-    /// Most mails read in each mailbox.
+    /// Most mails read in each mailbox - Spam's and the rest together.
     pub limit: u32,
     /// How many days back; 0 is any age.
     pub days: u32,
+    /// Read the Spam folder too (2.120.0). On unless the screen says not.
+    #[serde(default = "read_spam")]
+    pub include_spam: bool,
+}
+
+fn read_spam() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -387,6 +482,8 @@ pub struct FoundCode {
     pub received_at: String,
     /// How many of the mails read carry this same code.
     pub seen_in: u32,
+    /// The mail was in Spam.
+    pub in_spam: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -397,9 +494,10 @@ pub struct MailWithoutCode {
     pub from: String,
     pub subject: String,
     pub received_at: String,
+    pub in_spam: bool,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MailboxReport {
     pub mailbox: String,
@@ -408,6 +506,13 @@ pub struct MailboxReport {
     /// Mails that matched and were read.
     pub read: u32,
     pub error: Option<String>,
+    /// Spam as read: its folder (`None` when it was not), and how many of
+    /// `looked_at` and `read` were in it.
+    pub spam_folder: Option<String>,
+    pub spam_looked_at: u32,
+    pub spam_read: u32,
+    /// Why Spam was not read, or not all of it, when it was asked for.
+    pub spam_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -425,6 +530,8 @@ pub struct ScrapeOutcome {
 struct ScrapeProgress {
     mailbox: String,
     stage: &'static str,
+    /// The stage is in Spam.
+    spam: bool,
     done: u32,
     total: u32,
 }
@@ -441,7 +548,8 @@ const BODY_BATCH: usize = 20;
 /// pictures and attachments.
 const BODY_BYTES: usize = 1024 * 1024;
 
-const HEADER_QUERY: &str = "(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO DATE)])";
+/// MESSAGE-ID: the same mail in two folders is read once.
+const HEADER_QUERY: &str = "(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)])";
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -459,6 +567,10 @@ struct Head {
     to: String,
     subject: String,
     received_at: String,
+    /// When it came, to put two folders' mail in one order.
+    received: Option<DateTime<Utc>>,
+    message_id: String,
+    in_spam: bool,
 }
 
 fn address_text(address: Option<&mail_parser::Address>) -> String {
@@ -471,7 +583,7 @@ fn address_text(address: Option<&mail_parser::Address>) -> String {
     }
 }
 
-fn head_of(fetch: &async_imap::types::Fetch) -> Option<Head> {
+fn head_of(fetch: &async_imap::types::Fetch, in_spam: bool) -> Option<Head> {
     let uid = fetch.uid?;
     let raw = fetch.header()?;
     let parsed = mail_parser::MessageParser::default().parse_headers(raw)?;
@@ -480,12 +592,16 @@ fn head_of(fetch: &async_imap::types::Fetch) -> Option<Head> {
         .map(|d| d.with_timezone(&Utc).to_rfc3339())
         .or_else(|| parsed.date().map(|d| d.to_rfc3339()))
         .unwrap_or_default();
+    let received = DateTime::parse_from_rfc3339(&received_at).ok().map(|d| d.with_timezone(&Utc));
     Some(Head {
         uid,
         from: address_text(parsed.from()),
         to: address_text(parsed.to()),
         subject: parsed.subject().unwrap_or_default().to_string(),
         received_at,
+        received,
+        message_id: parsed.message_id().unwrap_or_default().trim().to_string(),
+        in_spam,
     })
 }
 
@@ -572,10 +688,10 @@ pub async fn scrape_codes(app: tauri::AppHandle, state: State<'_, AppState>, req
         if CANCEL.load(Ordering::SeqCst) {
             break;
         }
-        let progress = |stage: &'static str, done: u32, total: u32| {
-            let _ = app.emit(EVENT_PROGRESS, ScrapeProgress { mailbox: mailbox.email.clone(), stage, done, total });
+        let progress = |stage: &'static str, spam: bool, done: u32, total: u32| {
+            let _ = app.emit(EVENT_PROGRESS, ScrapeProgress { mailbox: mailbox.email.clone(), stage, spam, done, total });
         };
-        progress("connecting", 0, 0);
+        progress("connecting", false, 0, 0);
         let result = match connect(mailbox, password).await {
             Ok(mut session) => {
                 let r = scrape_session(&mut session, &mailbox.email, &request, Utc::now(), &progress).await;
@@ -585,12 +701,15 @@ pub async fn scrape_codes(app: tauri::AppHandle, state: State<'_, AppState>, req
             Err(e) => Err(e),
         };
         match result {
-            Ok(r) => {
-                reports.push(MailboxReport { mailbox: mailbox.email.clone(), looked_at: r.looked_at, read: r.read, error: None });
+            Ok(mut r) => {
+                if mailbox.host == GMAIL_IMAP && r.report.spam_note.as_deref() == Some(NO_SPAM_FOLDER) {
+                    r.report.spam_note = Some(format!("{NO_SPAM_FOLDER}{GMAIL_SPAM_HINT}"));
+                }
+                reports.push(r.report);
                 found.extend(r.codes);
                 without_code.extend(r.without_code);
             }
-            Err(e) => reports.push(MailboxReport { mailbox: mailbox.email.clone(), looked_at: 0, read: 0, error: Some(e.to_string()) }),
+            Err(e) => reports.push(MailboxReport { mailbox: mailbox.email.clone(), error: Some(e.to_string()), ..Default::default() }),
         }
     }
     let cancelled = CANCEL.swap(false, Ordering::SeqCst);
@@ -600,25 +719,102 @@ pub async fn scrape_codes(app: tauri::AppHandle, state: State<'_, AppState>, req
 struct SessionScrape {
     codes: Vec<FoundCode>,
     without_code: Vec<MailWithoutCode>,
-    looked_at: u32,
-    read: u32,
+    report: MailboxReport,
 }
 
-/// One mailbox: the newest mail since the day asked, its senders and
-/// subjects looked at in batches until enough match, then those read.
+/// One mailbox: the newest mail since the day asked in its main folder and
+/// in Spam, their senders and subjects looked at in batches until enough
+/// match, the newest of both together kept, then those read.
 async fn scrape_session<S>(
     session: &mut Session<S>,
     mailbox: &str,
     request: &ScrapeRequest,
     today: DateTime<Utc>,
-    progress: &impl Fn(&'static str, u32, u32),
+    progress: &impl Fn(&'static str, bool, u32, u32),
 ) -> AppResult<SessionScrape>
 where
     S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     let limit = request.limit.clamp(1, MAX_LIMIT) as usize;
-    open_all_mail(session).await?;
-    progress("searching", 0, 0);
+    let folders = list_folders(session).await?;
+    let mut report = MailboxReport { mailbox: mailbox.to_string(), ..Default::default() };
+
+    let (mut picked, looked_at) = pick_in(session, &folders.main, false, request, today, limit, progress).await?;
+    report.looked_at = looked_at;
+    // Spam was opened after the main folder: its mail is read only once the
+    // main folder is opened again, UIDs being each folder's own.
+    let mut spam_opened = false;
+    if request.include_spam && !CANCEL.load(Ordering::SeqCst) {
+        match &folders.spam {
+            None => report.spam_note = Some(NO_SPAM_FOLDER.to_string()),
+            Some(folder) => {
+                spam_opened = true;
+                // Spam that cannot be read leaves the rest of the mailbox read.
+                match pick_in(session, folder, true, request, today, limit, progress).await {
+                    Ok((heads, looked_at)) => {
+                        report.spam_folder = Some(folder.clone());
+                        report.spam_looked_at = looked_at;
+                        report.looked_at += looked_at;
+                        picked.extend(heads);
+                    }
+                    Err(e) => report.spam_note = Some(format!("Spam could not be read: {e}")),
+                }
+            }
+        }
+    }
+    let picked = newest_first(picked, limit);
+
+    let mut found = Found::default();
+    let total = picked.len() as u32;
+    let main: Vec<(usize, &Head)> = picked.iter().enumerate().filter(|(_, h)| !h.in_spam).collect();
+    let spam: Vec<(usize, &Head)> = picked.iter().enumerate().filter(|(_, h)| h.in_spam).collect();
+    if !main.is_empty() {
+        if spam_opened {
+            examine(session, &folders.main).await?;
+        }
+        read_in(session, &main, mailbox, request, &mut found, total, progress).await?;
+    }
+    if let (Some(folder), false) = (report.spam_folder.clone(), spam.is_empty()) {
+        let before = found.read;
+        let r: AppResult<()> = async {
+            examine(session, &folder).await?;
+            read_in(session, &spam, mailbox, request, &mut found, total, progress).await
+        }
+        .await;
+        report.spam_read = found.read - before;
+        if let Err(e) = r {
+            report.spam_note = Some(format!("Spam could not be read: {e}"));
+        }
+    }
+    report.read = found.read;
+
+    // Back in the newest-first order, whichever folder each mail was read in.
+    found.codes.sort_by_key(|(rank, _)| *rank);
+    found.without_code.sort_by_key(|(rank, _)| *rank);
+    Ok(SessionScrape {
+        codes: found.codes.into_iter().map(|(_, c)| c).collect(),
+        without_code: found.without_code.into_iter().map(|(_, m)| m).collect(),
+        report,
+    })
+}
+
+/// One folder: its newest mail since the day asked, senders and subjects
+/// looked at in batches until `limit` match. The matches, and how many mails
+/// were looked at.
+async fn pick_in<S>(
+    session: &mut Session<S>,
+    folder: &str,
+    in_spam: bool,
+    request: &ScrapeRequest,
+    today: DateTime<Utc>,
+    limit: usize,
+    progress: &impl Fn(&'static str, bool, u32, u32),
+) -> AppResult<(Vec<Head>, u32)>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    examine(session, folder).await?;
+    progress("searching", in_spam, 0, 0);
     let mut uids: Vec<u32> = within(session.uid_search(since_query(request.days, today)), "searching").await?.into_iter().collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
     uids.truncate(MAX_LOOKED_AT);
@@ -632,7 +828,7 @@ where
         let set = chunk.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
         let fetches: Vec<async_imap::types::Fetch> =
             within(async { session.uid_fetch(&set, HEADER_QUERY).await?.try_collect().await }, "reading senders and subjects").await?;
-        let mut heads: Vec<Head> = fetches.iter().filter_map(head_of).collect();
+        let mut heads: Vec<Head> = fetches.iter().filter_map(|f| head_of(f, in_spam)).collect();
         heads.sort_by_key(|h| std::cmp::Reverse(h.uid));
         for head in heads {
             if picked.len() < limit && has_words(&head.subject, &request.subject) && has_words(&head.from, &request.from) {
@@ -640,52 +836,92 @@ where
             }
         }
         looked_at += chunk.len() as u32;
-        progress("looking", looked_at, uids.len() as u32);
+        progress("looking", in_spam, looked_at, uids.len() as u32);
     }
+    Ok((picked, looked_at))
+}
 
-    let mut codes = Vec::new();
-    let mut without_code = Vec::new();
-    let mut read = 0u32;
+/// Two folders' matches as one list: the same mail once (a server whose
+/// all-mail folder holds Spam too), newest first, no more than `limit`.
+fn newest_first(heads: Vec<Head>, limit: usize) -> Vec<Head> {
+    let mut ids = std::collections::HashSet::new();
+    let mut heads: Vec<Head> = heads.into_iter().filter(|h| h.message_id.is_empty() || ids.insert(h.message_id.clone())).collect();
+    // Stable: mails that came at the same moment keep the order they had.
+    heads.sort_by(|a, b| b.received.cmp(&a.received));
+    heads.truncate(limit);
+    heads
+}
+
+/// What the mails read carry, each with its place in the newest-first order.
+#[derive(Default)]
+struct Found {
+    codes: Vec<(usize, FoundCode)>,
+    without_code: Vec<(usize, MailWithoutCode)>,
+    read: u32,
+}
+
+/// The open folder's picked mails read, in batches, and their codes found.
+async fn read_in<S>(
+    session: &mut Session<S>,
+    picks: &[(usize, &Head)],
+    mailbox: &str,
+    request: &ScrapeRequest,
+    found: &mut Found,
+    total: u32,
+    progress: &impl Fn(&'static str, bool, u32, u32),
+) -> AppResult<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
     let query = format!("(UID BODY.PEEK[]<0.{BODY_BYTES}>)");
-    for chunk in picked.chunks(BODY_BATCH) {
+    for chunk in picks.chunks(BODY_BATCH) {
         if CANCEL.load(Ordering::SeqCst) {
             break;
         }
-        let set = chunk.iter().map(|h| h.uid.to_string()).collect::<Vec<_>>().join(",");
+        let set = chunk.iter().map(|(_, h)| h.uid.to_string()).collect::<Vec<_>>().join(",");
         let fetches: Vec<async_imap::types::Fetch> =
             within(async { session.uid_fetch(&set, &query).await?.try_collect().await }, "reading the mail").await?;
         let bodies: HashMap<u32, String> =
             fetches.iter().filter_map(|f| Some((f.uid?, mail_text(f.body()?)))).collect();
-        for head in chunk {
+        for &(rank, head) in chunk {
             let text = bodies.get(&head.uid).map(String::as_str).unwrap_or("");
-            let found = find_codes(&head.subject, text, &request.before_code);
-            if found.is_empty() {
-                without_code.push(MailWithoutCode {
-                    mailbox: mailbox.to_string(),
-                    to: head.to.clone(),
-                    from: head.from.clone(),
-                    subject: head.subject.clone(),
-                    received_at: head.received_at.clone(),
-                });
+            let codes = find_codes(&head.subject, text, &request.before_code);
+            if codes.is_empty() {
+                found.without_code.push((
+                    rank,
+                    MailWithoutCode {
+                        mailbox: mailbox.to_string(),
+                        to: head.to.clone(),
+                        from: head.from.clone(),
+                        subject: head.subject.clone(),
+                        received_at: head.received_at.clone(),
+                        in_spam: head.in_spam,
+                    },
+                ));
             }
-            for c in found {
-                codes.push(FoundCode {
-                    code: c.code,
-                    sure: c.sure,
-                    context: c.context,
-                    mailbox: mailbox.to_string(),
-                    to: head.to.clone(),
-                    from: head.from.clone(),
-                    subject: head.subject.clone(),
-                    received_at: head.received_at.clone(),
-                    seen_in: 1,
-                });
+            for c in codes {
+                found.codes.push((
+                    rank,
+                    FoundCode {
+                        code: c.code,
+                        sure: c.sure,
+                        context: c.context,
+                        mailbox: mailbox.to_string(),
+                        to: head.to.clone(),
+                        from: head.from.clone(),
+                        subject: head.subject.clone(),
+                        received_at: head.received_at.clone(),
+                        seen_in: 1,
+                        in_spam: head.in_spam,
+                    },
+                ));
             }
-            read += 1;
+            found.read += 1;
         }
-        progress("reading", read, picked.len() as u32);
+        let spam = chunk.first().is_some_and(|(_, h)| h.in_spam);
+        progress("reading", spam, found.read, total);
     }
-    Ok(SessionScrape { codes, without_code, looked_at, read })
+    Ok(())
 }
 
 /// How many mails carry each code - a code sent to every fan is one code
@@ -1242,6 +1478,7 @@ mod tests {
             subject: String::new(),
             received_at: String::new(),
             seen_in: 1,
+            in_spam: false,
         };
         let counted = count_repeats(vec![one("ABC123"), one("abc123"), one("ZZZ999")]);
         assert_eq!(counted.iter().map(|c| c.seen_in).collect::<Vec<_>>(), vec![2, 2, 1]);
@@ -1255,6 +1492,33 @@ mod tests {
     struct Stored {
         uid: u32,
         raw: String,
+        /// When it came, as IMAP writes it.
+        at: &'static str,
+    }
+
+    const NOV_9: &str = "09-Nov-2026 10:00:00 +0000";
+
+    fn stored(uid: u32, raw: String) -> Stored {
+        Stored { uid, raw, at: NOV_9 }
+    }
+
+    /// A folder as the server lists it: its attributes, name and mail.
+    struct Folder {
+        attributes: &'static str,
+        name: &'static str,
+        mails: Vec<Stored>,
+    }
+
+    /// Gmail as it is: an empty inbox (its mail is in All Mail too), All
+    /// Mail, and Spam beside it.
+    fn gmail(all_mail: Vec<Stored>, spam: Vec<Stored>) -> Vec<Folder> {
+        vec![
+            Folder { attributes: "\\HasNoChildren", name: "INBOX", mails: vec![] },
+            Folder { attributes: "\\HasChildren \\Noselect", name: "[Gmail]", mails: vec![] },
+            Folder { attributes: "\\All \\HasNoChildren", name: "[Gmail]/All Mail", mails: all_mail },
+            Folder { attributes: "\\HasNoChildren \\Junk", name: "[Gmail]/Spam", mails: spam },
+            Folder { attributes: "\\HasNoChildren \\Trash", name: "[Gmail]/Trash", mails: vec![] },
+        ]
     }
 
     fn mail(from: &str, to: &str, subject: &str, body: &str) -> String {
@@ -1268,8 +1532,10 @@ mod tests {
         raw[..end].lines().filter(|l| !l.starts_with("Content-Type") && !l.is_empty()).map(|l| format!("{l}\r\n")).collect::<String>() + "\r\n"
     }
 
-    /// Answers a session's commands from `mails` and records every command.
-    async fn serve(stream: tokio::net::TcpStream, mails: Vec<Stored>, seen: Arc<std::sync::Mutex<Vec<String>>>) {
+    /// Answers a session's commands from `folders` and records every command.
+    async fn serve(stream: tokio::net::TcpStream, folders: Vec<Folder>, seen: Arc<std::sync::Mutex<Vec<String>>>) {
+        let empty: Vec<Stored> = Vec::new();
+        let mut open: Option<usize> = None;
         let (read, mut write) = stream.into_split();
         let mut read = BufReader::new(read);
         write.write_all(b"* OK [CAPABILITY IMAP4rev1] scripted\r\n").await.unwrap();
@@ -1291,24 +1557,36 @@ mod tests {
                     out += &format!("{tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n");
                 }
             } else if upper.starts_with("LIST") {
-                out += "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n";
-                out += "* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n";
+                for f in &folders {
+                    out += &format!("* LIST ({}) \"/\" \"{}\"\r\n", f.attributes, f.name);
+                }
                 out += &format!("{tag} OK done\r\n");
             } else if upper.starts_with("EXAMINE") {
-                out += &format!("* {} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n{tag} OK [READ-ONLY] examined\r\n", mails.len());
+                let name = rest[8..].trim().trim_matches('"');
+                open = folders.iter().position(|f| f.name == name);
+                match open {
+                    Some(i) => {
+                        let n = folders[i].mails.len();
+                        out += &format!("* {n} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n{tag} OK [READ-ONLY] examined\r\n");
+                    }
+                    None => out += &format!("{tag} NO no such folder\r\n"),
+                }
             } else if upper.starts_with("UID SEARCH") {
+                let mails = open.map_or(&empty, |i| &folders[i].mails);
                 let uids = mails.iter().map(|m| m.uid.to_string()).collect::<Vec<_>>().join(" ");
                 out += &format!("* SEARCH {uids}\r\n{tag} OK done\r\n");
             } else if upper.starts_with("UID FETCH") {
+                let mails = open.map_or(&empty, |i| &folders[i].mails);
                 let set = rest.split(' ').nth(2).unwrap();
                 let wanted: Vec<u32> = set.split(',').map(|u| u.parse().unwrap()).collect();
                 for (n, m) in mails.iter().enumerate().filter(|(_, m)| wanted.contains(&m.uid)) {
                     if upper.contains("HEADER.FIELDS") {
                         let h = header_of(&m.raw);
                         out += &format!(
-                            "* {} FETCH (UID {} INTERNALDATE \"09-Nov-2026 10:00:00 +0000\" BODY[HEADER.FIELDS (SUBJECT FROM TO DATE)] {{{}}}\r\n{h})\r\n",
+                            "* {} FETCH (UID {} INTERNALDATE \"{}\" BODY[HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)] {{{}}}\r\n{h})\r\n",
                             n + 1,
                             m.uid,
+                            m.at,
                             h.len()
                         );
                     } else {
@@ -1326,48 +1604,38 @@ mod tests {
         }
     }
 
-    async fn scripted(mails: Vec<Stored>) -> (tokio::net::TcpStream, Arc<std::sync::Mutex<Vec<String>>>) {
+    /// A server with these folders, and the log of what it was asked.
+    async fn scripted_folders(folders: Vec<Folder>) -> (tokio::net::TcpStream, Arc<std::sync::Mutex<Vec<String>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = seen.clone();
         tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
-            serve(stream, mails, log).await;
+            serve(stream, folders, log).await;
         });
         (tokio::net::TcpStream::connect(addr).await.unwrap(), seen)
     }
 
-    fn request(subject: &str, limit: u32) -> ScrapeRequest {
-        ScrapeRequest { mailbox_ids: vec![], subject: subject.into(), from: String::new(), before_code: String::new(), limit, days: 7 }
+    /// Gmail with these mails in All Mail and an empty Spam.
+    async fn scripted(mails: Vec<Stored>) -> (tokio::net::TcpStream, Arc<std::sync::Mutex<Vec<String>>>) {
+        scripted_folders(gmail(mails, vec![])).await
     }
 
-    #[tokio::test]
-    async fn a_whole_scrape_finds_the_codes_newest_first_and_only_ever_reads() {
-        let mails = vec![
-            Stored { uid: 11, raw: mail("Ticketmaster <tm@tm.example>", "a@gmail.com", "Your Presale Code", "Your presale code: AAA111") },
-            Stored { uid: 12, raw: mail("Shop <s@shop.example>", "a@gmail.com", "Weekly offers", "Use code SHOP10 today") },
-            Stored { uid: 13, raw: mail("Ticketmaster <tm@tm.example>", "b@gmail.com", "Your Presale Code", "Presale code: BBB222") },
-            Stored { uid: 14, raw: mail("Ticketmaster <tm@tm.example>", "c@gmail.com", "Your Presale Code", "No code needed this time") },
-        ];
-        let (stream, seen) = scripted(mails).await;
-        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
-        let progress = |_: &'static str, _: u32, _: u32| {};
-        let today = DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z").unwrap().with_timezone(&Utc);
-        let r = scrape_session(&mut session, "a@gmail.com", &request("presale code", 10), today, &progress).await.unwrap();
-        let _ = session.logout().await;
+    fn request(subject: &str, limit: u32) -> ScrapeRequest {
+        ScrapeRequest {
+            mailbox_ids: vec![],
+            subject: subject.into(),
+            from: String::new(),
+            before_code: String::new(),
+            limit,
+            days: 7,
+            include_spam: true,
+        }
+    }
 
-        assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["BBB222", "AAA111"], "newest first");
-        assert_eq!(r.codes[0].to, "b@gmail.com");
-        assert_eq!(r.codes[0].from, "Ticketmaster <tm@tm.example>");
-        assert_eq!(r.without_code.len(), 1, "the presale mail with no code is listed, not lost");
-        assert_eq!(r.looked_at, 4);
-        assert_eq!(r.read, 3, "the shop's mail does not match and is not read");
-
-        let commands = seen.lock().unwrap().clone();
-        assert!(commands.iter().any(|c| c.contains("EXAMINE \"[Gmail]/All Mail\"")), "All Mail, read-only: {commands:?}");
-        assert!(commands.iter().any(|c| c.contains("UID SEARCH SINCE 03-Nov-2026")), "{commands:?}");
-        for c in &commands {
+    fn assert_only_reads(commands: &[String]) {
+        for c in commands {
             let upper = c.to_ascii_uppercase();
             assert!(!upper.contains(" SELECT ") && !upper.contains("STORE") && !upper.contains("EXPUNGE") && !upper.contains("COPY")
                 && !upper.contains("MOVE") && !upper.contains("APPEND") && !upper.contains("DELETE"), "only reading: {c}");
@@ -1378,14 +1646,202 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_whole_scrape_finds_the_codes_newest_first_and_only_ever_reads() {
+        let mails = vec![
+            stored(11, mail("Ticketmaster <tm@tm.example>", "a@gmail.com", "Your Presale Code", "Your presale code: AAA111")),
+            stored(12, mail("Shop <s@shop.example>", "a@gmail.com", "Weekly offers", "Use code SHOP10 today")),
+            stored(13, mail("Ticketmaster <tm@tm.example>", "b@gmail.com", "Your Presale Code", "Presale code: BBB222")),
+            stored(14, mail("Ticketmaster <tm@tm.example>", "c@gmail.com", "Your Presale Code", "No code needed this time")),
+        ];
+        let (stream, seen) = scripted(mails).await;
+        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
+        let progress = |_: &'static str, _: bool, _: u32, _: u32| {};
+        let today = DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z").unwrap().with_timezone(&Utc);
+        let r = scrape_session(&mut session, "a@gmail.com", &request("presale code", 10), today, &progress).await.unwrap();
+        let _ = session.logout().await;
+
+        assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["BBB222", "AAA111"], "newest first");
+        assert_eq!(r.codes[0].to, "b@gmail.com");
+        assert_eq!(r.codes[0].from, "Ticketmaster <tm@tm.example>");
+        assert!(r.codes.iter().all(|c| !c.in_spam));
+        assert_eq!(r.without_code.len(), 1, "the presale mail with no code is listed, not lost");
+        assert_eq!(r.report.looked_at, 4);
+        assert_eq!(r.report.read, 3, "the shop's mail does not match and is not read");
+        assert_eq!(r.report.spam_folder.as_deref(), Some("[Gmail]/Spam"), "Spam was looked in, empty as it is");
+        assert_eq!(r.report.spam_note, None);
+
+        let commands = seen.lock().unwrap().clone();
+        assert!(commands.iter().any(|c| c.contains("EXAMINE \"[Gmail]/All Mail\"")), "All Mail, read-only: {commands:?}");
+        assert!(commands.iter().any(|c| c.contains("UID SEARCH SINCE 03-Nov-2026")), "{commands:?}");
+        assert_only_reads(&commands);
+    }
+
+    #[tokio::test]
+    async fn spam_is_read_too_newest_first_with_the_rest_and_says_so() {
+        let all_mail = vec![
+            stored(21, mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", "Presale code: MAIN111")),
+            Stored { uid: 22, raw: mail("TM <tm@tm.example>", "b@gmail.com", "Presale code", "Presale code: MAIN222"), at: "09-Nov-2026 12:00:00 +0000" },
+        ];
+        let spam = vec![
+            Stored { uid: 5, raw: mail("TM <tm@tm.example>", "c@gmail.com", "Presale code", "Presale code: SPAM333"), at: "09-Nov-2026 11:00:00 +0000" },
+            Stored { uid: 6, raw: mail("TM <tm@tm.example>", "d@gmail.com", "Presale code", "No code in this one"), at: "08-Nov-2026 09:00:00 +0000" },
+            stored(7, mail("Shop <s@shop.example>", "a@gmail.com", "Big sale", "Use code SHOP10")),
+        ];
+        let (stream, seen) = scripted_folders(gmail(all_mail, spam)).await;
+        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
+        let today = DateTime::parse_from_rfc3339("2026-11-10T12:00:00Z").unwrap().with_timezone(&Utc);
+        let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 10), today, &|_, _, _, _| {}).await.unwrap();
+        let _ = session.logout().await;
+
+        let codes: Vec<(&str, bool)> = r.codes.iter().map(|c| (c.code.as_str(), c.in_spam)).collect();
+        assert_eq!(codes, vec![("MAIN222", false), ("SPAM333", true), ("MAIN111", false)], "one order across both folders");
+        assert_eq!(r.codes[1].to, "c@gmail.com", "Spam's UIDs read in Spam, not in All Mail");
+        assert_eq!(r.without_code.len(), 1);
+        assert!(r.without_code[0].in_spam);
+        assert_eq!(r.report.looked_at, 5, "both folders");
+        assert_eq!(r.report.spam_looked_at, 3);
+        assert_eq!(r.report.read, 4);
+        assert_eq!(r.report.spam_read, 2);
+        assert_eq!(r.report.spam_folder.as_deref(), Some("[Gmail]/Spam"));
+
+        let commands = seen.lock().unwrap().clone();
+        let examined: Vec<&str> = commands.iter().filter(|c| c.contains("EXAMINE")).map(|c| c.split_once("EXAMINE ").unwrap().1).collect();
+        assert_eq!(
+            examined,
+            vec!["\"[Gmail]/All Mail\"", "\"[Gmail]/Spam\"", "\"[Gmail]/All Mail\"", "\"[Gmail]/Spam\""],
+            "each folder opened again before its own mail is read"
+        );
+        assert!(!commands.iter().any(|c| c.contains("Trash")), "Trash is never read: {commands:?}");
+        assert_only_reads(&commands);
+    }
+
+    #[tokio::test]
+    async fn the_limit_counts_spam_and_the_rest_together_newest_first() {
+        let all_mail = (1..=3)
+            .map(|n| Stored {
+                uid: n,
+                raw: mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", &format!("Presale code: MAIN{n}{n}{n}")),
+                at: ["01-Nov-2026 10:00:00 +0000", "02-Nov-2026 10:00:00 +0000", "05-Nov-2026 10:00:00 +0000"][n as usize - 1],
+            })
+            .collect();
+        let spam = vec![Stored { uid: 9, raw: mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", "Presale code: SPAM999"), at: "04-Nov-2026 10:00:00 +0000" }];
+        let (stream, _) = scripted_folders(gmail(all_mail, spam)).await;
+        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
+        let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 2), Utc::now(), &|_, _, _, _| {}).await.unwrap();
+        assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["MAIN333", "SPAM999"]);
+        assert_eq!(r.report.read, 2);
+    }
+
+    #[tokio::test]
+    async fn spam_is_left_alone_when_the_screen_says_so() {
+        let spam = vec![stored(5, mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", "Presale code: SPAM333"))];
+        let (stream, seen) = scripted_folders(gmail(vec![], spam)).await;
+        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
+        let ask = ScrapeRequest { include_spam: false, ..request("presale", 10) };
+        let r = scrape_session(&mut session, "a@gmail.com", &ask, Utc::now(), &|_, _, _, _| {}).await.unwrap();
+        assert!(r.codes.is_empty());
+        assert_eq!(r.report.spam_folder, None);
+        assert_eq!(r.report.spam_note, None, "nothing to explain when Spam was not asked for");
+        assert!(!seen.lock().unwrap().iter().any(|c| c.contains("Spam")));
+    }
+
+    #[tokio::test]
+    async fn a_mailbox_without_a_spam_folder_is_read_and_says_why_spam_was_not() {
+        let inbox = vec![stored(3, mail("TM <tm@tm.example>", "a@example.com", "Presale code", "Presale code: INBOX44"))];
+        let folders = vec![
+            Folder { attributes: "\\HasNoChildren", name: "INBOX", mails: inbox },
+            Folder { attributes: "\\HasNoChildren \\Sent", name: "Sent", mails: vec![] },
+        ];
+        let (stream, _) = scripted_folders(folders).await;
+        let mut session = login(stream, "a@example.com", "right-password").await.unwrap();
+        let r = scrape_session(&mut session, "a@example.com", &request("presale", 10), Utc::now(), &|_, _, _, _| {}).await.unwrap();
+        assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["INBOX44"]);
+        assert_eq!(r.report.spam_note.as_deref(), Some(NO_SPAM_FOLDER));
+    }
+
+    #[tokio::test]
+    async fn the_same_mail_in_both_folders_is_read_once() {
+        let twice = format!("Message-ID: <one@tm.example>\r\n{}", mail("TM <tm@tm.example>", "a@x.example", "Presale code", "Presale code: ONCE111"));
+        let folders = vec![
+            Folder { attributes: "\\All", name: "All", mails: vec![stored(1, twice.clone())] },
+            Folder { attributes: "\\Junk", name: "Junk", mails: vec![stored(8, twice)] },
+        ];
+        let (stream, _) = scripted_folders(folders).await;
+        let mut session = login(stream, "a@x.example", "right-password").await.unwrap();
+        let r = scrape_session(&mut session, "a@x.example", &request("presale", 10), Utc::now(), &|_, _, _, _| {}).await.unwrap();
+        assert_eq!(r.codes.len(), 1);
+        assert_eq!(r.report.read, 1);
+    }
+
+    fn folder(name: &str, delimiter: Option<&str>, all: bool, junk: bool, selectable: bool) -> Listed {
+        Listed { name: name.into(), delimiter: delimiter.map(str::to_string), all, junk, selectable }
+    }
+
+    #[test]
+    fn spam_is_found_by_its_mark_or_its_name() {
+        let gmail = [
+            folder("INBOX", Some("/"), false, false, true),
+            folder("[Gmail]", Some("/"), false, false, false),
+            folder("[Gmail]/All Mail", Some("/"), true, false, true),
+            folder("[Gmail]/Spam", Some("/"), false, true, true),
+        ];
+        assert_eq!(choose_folders(&gmail), Folders { main: "[Gmail]/All Mail".into(), spam: Some("[Gmail]/Spam".into()) });
+
+        // A Slovak Gmail names it otherwise; the mark is what counts.
+        let marked = [folder("INBOX", Some("/"), false, false, true), folder("[Gmail]/Nevyžiadaná", Some("/"), false, true, true)];
+        assert_eq!(choose_folders(&marked).spam.as_deref(), Some("[Gmail]/Nevyžiadaná"));
+
+        // No marks at all: the inbox, and Spam by its name.
+        let dovecot = [folder("INBOX", Some("."), false, false, true), folder("INBOX.Junk", Some("."), false, false, true)];
+        assert_eq!(choose_folders(&dovecot), Folders { main: "INBOX".into(), spam: Some("INBOX.Junk".into()) });
+        let outlook = [folder("Inbox", Some("/"), false, false, true), folder("Junk Email", Some("/"), false, false, true)];
+        assert_eq!(choose_folders(&outlook).spam.as_deref(), Some("Junk Email"));
+
+        // Not a Spam folder: one only named like part of it, or one that
+        // cannot be opened.
+        let neither = [
+            folder("INBOX", Some("/"), false, false, true),
+            folder("Spam reports", Some("/"), false, false, true),
+            folder("Junk", Some("/"), false, true, false),
+        ];
+        assert_eq!(choose_folders(&neither).spam, None);
+    }
+
+    fn head(uid: u32, at: &str, message_id: &str, in_spam: bool) -> Head {
+        Head {
+            uid,
+            from: String::new(),
+            to: String::new(),
+            subject: String::new(),
+            received_at: at.into(),
+            received: DateTime::parse_from_rfc3339(at).ok().map(|d| d.with_timezone(&Utc)),
+            message_id: message_id.into(),
+            in_spam,
+        }
+    }
+
+    #[test]
+    fn two_folders_become_one_list_newest_first_each_mail_once() {
+        let heads = vec![
+            head(3, "2026-11-03T10:00:00Z", "<a@x>", false),
+            head(1, "2026-11-01T10:00:00Z", "", false),
+            head(9, "2026-11-04T10:00:00Z", "", true),
+            head(8, "2026-11-03T10:00:00Z", "<a@x>", true),
+            head(7, "2026-11-02T10:00:00Z", "", true),
+        ];
+        let list = newest_first(heads, 3);
+        assert_eq!(list.iter().map(|h| (h.uid, h.in_spam)).collect::<Vec<_>>(), vec![(9, true), (3, false), (7, true)]);
+    }
+
+    #[tokio::test]
     async fn the_limit_stops_at_the_newest_mails_asked_for() {
         let mails = (1..=5)
-            .map(|n| Stored { uid: n, raw: mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", &format!("Presale code: CODE{n}{n}{n}")) })
+            .map(|n| stored(n, mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", &format!("Presale code: CODE{n}{n}{n}"))))
             .collect();
         let (stream, _) = scripted(mails).await;
         let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
         let today = Utc::now();
-        let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 2), today, &|_, _, _| {}).await.unwrap();
+        let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 2), today, &|_, _, _, _| {}).await.unwrap();
         assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["CODE555", "CODE444"]);
     }
 

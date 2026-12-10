@@ -4,11 +4,12 @@
 // each with the mail it came from. A code the rules are not sure of says so and
 // shows the line it was on; a mail that matched with no code in it is listed
 // too, so nothing is dropped without a word.
+// 2.120.0: Spam is read too (on unless unticked); a code from Spam says so.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { api, errMsg } from "../lib/api";
-import type { FoundCode, ScrapeMailbox, ScrapeOutcome, ScrapeProgress } from "../lib/types";
+import type { FoundCode, ScrapeMailbox, ScrapeMailboxReport, ScrapeOutcome, ScrapeProgress } from "../lib/types";
 import { copyText } from "../lib/clipboard";
 import { formatDateTime } from "../lib/format";
 import { quietly } from "../lib/diagnostics";
@@ -18,10 +19,11 @@ import { Badge, Button, Card, CHECKBOX_CLASS, EmptyState, Field, Input, PageHead
 import { IconCopy, IconSearch, IconSettings, IconX } from "../components/icons";
 import { ScrapeMailboxesCard } from "../components/ScrapeMailboxes";
 
-type Form = { subject: string; from: string; beforeCode: string; limit: number; days: number };
+type Form = { subject: string; from: string; beforeCode: string; limit: number; days: number; includeSpam: boolean };
 
 const FORM_KEY = "tiqr-scrape-codes-form";
-const DEFAULT_FORM: Form = { subject: "", from: "", beforeCode: "", limit: 100, days: 7 };
+// 2.120.0: Spam is read too unless unticked - a form saved before keeps it on.
+const DEFAULT_FORM: Form = { subject: "", from: "", beforeCode: "", limit: 100, days: 7, includeSpam: true };
 
 const LIMITS = [25, 50, 100, 250, 500, 1000];
 const AGES: [number, string][] = [
@@ -45,16 +47,24 @@ function readForm(): Form {
 }
 
 function progressLine(p: ScrapeProgress): string {
+  const where = p.spam ? `${p.mailbox} · Spam` : p.mailbox;
   switch (p.stage) {
     case "connecting":
       return `${p.mailbox}: connecting...`;
     case "searching":
-      return `${p.mailbox}: finding the mail...`;
+      return `${where}: finding the mail...`;
     case "looking":
-      return `${p.mailbox}: looked at ${p.done.toLocaleString()} of ${p.total.toLocaleString()} mails...`;
+      return `${where}: looked at ${p.done.toLocaleString()} of ${p.total.toLocaleString()} mails...`;
     case "reading":
       return `${p.mailbox}: read ${p.done} of ${p.total} matching mails...`;
   }
+}
+
+/** One mailbox's line under the results: how many matched, and of those how
+ *  many were in Spam. */
+function reportLine(m: ScrapeMailboxReport): string {
+  const line = `${m.mailbox}: ${m.read} of ${m.lookedAt.toLocaleString()} mails matched`;
+  return m.spamFolder && m.spamRead > 0 ? `${line} (${m.spamRead} in Spam)` : line;
 }
 
 export default function ScrapeCodes() {
@@ -216,7 +226,7 @@ export default function ScrapeCodes() {
             <Field label="From (optional)" hint="Who sends it - ticketmaster, livenation...">
               <Input value={form.from} onChange={(e) => set({ from: e.target.value })} placeholder="ticketmaster" />
             </Field>
-            <Field label="Emails to read" hint="In each mailbox, newest first.">
+            <Field label="Emails to read" hint={form.includeSpam ? "In each mailbox, Spam included, newest first." : "In each mailbox, newest first."}>
               <Select value={form.limit} onChange={(e) => set({ limit: Number(e.target.value) })}>
                 {LIMITS.map((n) => (
                   <option key={n} value={n}>
@@ -241,6 +251,19 @@ export default function ScrapeCodes() {
               hint="Only when a code is missed or wrong - copy what the mail prints in front of it, e.g. Your code is"
             >
               <Input value={form.beforeCode} onChange={(e) => set({ beforeCode: e.target.value })} placeholder="Your presale code:" />
+            </Field>
+            <Field label="Spam" hint="Codes from Spam are marked Spam. Nothing is moved out of it.">
+              {/* Field is a <label> already: a span here, not a label in a label. */}
+              <span className="flex h-10 items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  className={CHECKBOX_CLASS}
+                  checked={form.includeSpam}
+                  disabled={running}
+                  onChange={(e) => set({ includeSpam: e.target.checked })}
+                />
+                Read Spam too
+              </span>
             </Field>
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -278,7 +301,7 @@ export default function ScrapeCodes() {
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 {outcome.mailboxes
                   .filter((m) => !m.error)
-                  .map((m) => `${m.mailbox}: ${m.read} of ${m.lookedAt.toLocaleString()} mails matched`)
+                  .map(reportLine)
                   .join(" · ")}
                 {outcome.withoutCode.length > 0 && ` · ${outcome.withoutCode.length} without a code`}
               </p>
@@ -287,6 +310,13 @@ export default function ScrapeCodes() {
                 .map((m) => (
                   <p key={m.mailbox} className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
                     {m.error?.includes(m.mailbox) ? m.error : `${m.mailbox}: ${m.error}`}
+                  </p>
+                ))}
+              {outcome.mailboxes
+                .filter((m) => !m.error && m.spamNote)
+                .map((m) => (
+                  <p key={`${m.mailbox}-spam`} className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    {m.mailbox}: {m.spamNote}
                   </p>
                 ))}
             </div>
@@ -323,9 +353,9 @@ export default function ScrapeCodes() {
                 <colgroup>
                   <col className="w-[22%]" />
                   <col className="w-[20%]" />
-                  <col className="w-[14%]" />
+                  <col className="w-[16%]" />
                   <col className="w-[18%]" />
-                  <col className="w-[26%]" />
+                  <col className="w-[24%]" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -352,6 +382,11 @@ export default function ScrapeCodes() {
                           <IconCopy className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
+                          {c.inSpam && (
+                            <Badge tone="available" title="This mail was in Spam">
+                              Spam
+                            </Badge>
+                          )}
                           {!c.sure && (
                             <Badge tone="pending" title={c.context}>
                               check
@@ -366,7 +401,8 @@ export default function ScrapeCodes() {
                       <td className="td-c align-top truncate" title={c.to}>
                         {c.to || "-"}
                       </td>
-                      <td className="td-c align-top whitespace-nowrap">{formatDateTime(c.receivedAt)}</td>
+                      {/* 2.120.0: wraps in a narrow window rather than run into From. */}
+                      <td className="td-c align-top">{formatDateTime(c.receivedAt)}</td>
                       <td className="td-c align-top truncate" title={c.from}>
                         {c.from}
                       </td>
@@ -395,6 +431,7 @@ export default function ScrapeCodes() {
                     <li key={`${m.mailbox}-${m.receivedAt}-${i}`} className="px-3.5 py-2 text-xs">
                       <p className="truncate font-medium text-slate-800 dark:text-slate-200">{m.subject || "(no subject)"}</p>
                       <p className="truncate text-slate-500 dark:text-slate-400">
+                        {m.inSpam && "Spam · "}
                         {formatDateTime(m.receivedAt)} · {m.from} · to {m.to || m.mailbox}
                       </p>
                     </li>

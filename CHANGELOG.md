@@ -16,6 +16,33 @@ backfilled here, consistent with this file's own existing policy below;
 read the matching `REDESIGN-X.Y.Z-REPORT.md`/`*-REPORT.md` for any of
 those directly.)
 
+## 2.120.0 - Scrape codes číta aj Spam
+
+Report: `history/REDESIGN-2.120.0-REPORT.md`. marko: „vies prosim urobit code
+scraper aj na maily v spame“.
+
+- Gmail drží v All Mail všetko okrem Spamu a Koša, a schránka bez all-mail
+  priečinka sa čítala len z INBOXu, takže presale mail, ktorý filter hodil do
+  Spamu, scraper nikdy nevidel. Teraz číta aj Spam: priečinok so značkou
+  `\Junk` (RFC 6154), inak podľa mena (Spam, Junk, Junk Email, Bulk…).
+  Stále len EXAMINE a BODY.PEEK, nič sa zo Spamu nepresúva ani neoznačí.
+- „Emails to read“ platí pre oba priečinky spolu: najnovšie maily zo Spamu aj
+  zo zvyšku v jednom poradí. Ten istý mail v oboch (rovnaké Message-ID) sa
+  číta raz.
+- Obrazovka: zaškrtávadlo **Read Spam too** (predvolene zapnuté, pamätá sa),
+  odznak **Spam** pri kóde aj pri maili bez kódu, „(N in Spam)“ v súhrne,
+  priebeh „… · Spam: looked at …“. Keď schránka Spam cez IMAP neukazuje,
+  napíše to žltou, pri Gmaile s radou, kde zapnúť „Show in IMAP“.
+- Test schránky (Settings → Integrations) hlási aj počet mailov v Spame.
+- Spam, ktorý sa nedá prečítať, nezhodí celú schránku; zvyšok sa prečíta a
+  dôvod je v poznámke.
+- Popri tom: stĺpec Received v tabuľke kódov sa pri úzkom okne zalomí,
+  namiesto aby prešiel do stĺpca From.
+- `cargo test` 1652 (code_scrape 30, z toho 6 nových: Spam s ostatnými
+  v jednom poradí, limit cez oba priečinky, vypnutý Spam, schránka bez
+  Spamu, ten istý mail raz, výber priečinka), `npm test` 64, tsc,
+  `npm run build`.
+
 ## 2.119.0 - Dátum vytvorenia pri pulloch
 
 Report: `history/REDESIGN-2.119.0-REPORT.md`. marko: „pridaj do pulls taktiez

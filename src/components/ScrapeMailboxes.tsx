@@ -58,7 +58,16 @@ export function ScrapeMailboxesCard({ onChange }: { onChange?: (boxes: ScrapeMai
     setTesting(box.id);
     try {
       const r = await api.testScrapeMailbox(box.id);
-      toast.success(`${box.email}: connected, ${r.messages.toLocaleString()} mails in ${r.folder}.`);
+      const spam = r.spamFolder ? ` and ${r.spamMessages.toLocaleString()} in ${r.spamFolder}` : "";
+      toast.success(`${box.email}: connected, ${r.messages.toLocaleString()} mails in ${r.folder}${spam}.`);
+      // 2.120.0: Scrape codes reads Spam too - say when it cannot.
+      if (!r.spamFolder) {
+        toast.info(
+          isGmail(box.email)
+            ? `${box.email} shows no Spam folder over IMAP. In Gmail: Settings, See all settings, Labels, and tick Show in IMAP next to Spam.`
+            : `${box.email} shows no Spam folder over IMAP, so Scrape codes reads only its inbox.`,
+        );
+      }
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
