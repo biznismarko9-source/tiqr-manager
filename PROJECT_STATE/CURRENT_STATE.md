@@ -30,11 +30,13 @@ no server of TIQR's own, the server is just one more computer of marko's.
 
 ## Version
 
-**2.119.0** (2026-12-05, published from a cloud session like 2.118.0 - see
-"Current focus"; 2.118.0's tag was never pushed, so 2.119.0 is the first
-build users get after 2.117.0 and carries everything 2.118.0 had). The
-paragraph below was written for 2.117.0 and still describes where the
-number lives.
+**2.120.0** (2026-12-10, main from a cloud session, the tag from the zip's
+`1-CLICK-UPDATE.bat`, as for 2.119.0 - see "Current focus"). 2.119.0 was
+published 2026-12-08 (Windows and macOS built, verify-release green; the
+run shows failure only because the non-gating "Rust tests" job never got a
+macOS runner, twice). 2.118.0's tag was never pushed, so 2.119.0 was the
+first build users got after 2.117.0. The paragraph below was written for
+2.117.0 and still describes where the number lives.
 
 **2.117.0**, consistent across `package.json`, `src-tauri/tauri.conf.json`,
 `src-tauri/Cargo.toml`, and - in the release zip, no longer in the
@@ -2661,6 +2663,39 @@ itself before this release and still is not.
   logs, etc).
 
 ## Current focus / most recent work
+
+**2.120.0 - Scrape codes reads Spam too** (report:
+`history/REDESIGN-2.120.0-REPORT.md`). marko, 2026-12-10: "vies prosim
+urobit code scraper aj na maily v spame".
+
+* Why it never did: `code_scrape.rs` read one folder - the `\All` one
+  (Gmail's All Mail) or else INBOX. Gmail's All Mail leaves out Spam and
+  Trash; INBOX leaves out Junk. Now `choose_folders` also picks the Spam
+  folder: the `\Junk` special-use folder, else a selectable folder whose own
+  name (after the delimiter) is in `SPAM_NAMES`. Trash is still never read.
+* `scrape_session`: `pick_in` per folder (EXAMINE, SEARCH since the day,
+  headers in batches until `limit` match), then `newest_first` merges both
+  folders' matches - dropped duplicates by Message-ID (now in
+  `HEADER_QUERY`), sorted by INTERNALDATE, cut to `limit` - so "Emails to
+  read" is for both folders together. `read_in` reads each folder's picks
+  after EXAMINE-ing that folder again (UIDs are per folder; the scripted test
+  asserts the EXAMINE order), and results go back to the newest-first order
+  by rank. Spam failing to open or read is not fatal: the main folder's
+  results stand and `MailboxReport.spam_note` says why.
+* Wire: `ScrapeRequest.include_spam` (serde default true), `FoundCode` and
+  `MailWithoutCode.in_spam`, `MailboxReport.spam_folder / spam_looked_at /
+  spam_read / spam_note` (`looked_at` and `read` include Spam),
+  `ScrapeProgress.spam`, `ScrapeMailboxTest.spam_folder / spam_messages`.
+  No Spam folder over IMAP: `NO_SPAM_FOLDER`, plus `GMAIL_SPAM_HINT` (Labels,
+  Show in IMAP) only for imap.gmail.com.
+* Screen: "Read Spam too" checkbox (in the saved form, default on), a neutral
+  **Spam** badge on a code and "Spam ·" on a mail without one, "(N in Spam)"
+  in the summary, the spam note in amber. Received column no longer
+  `whitespace-nowrap` (it ran into From below ~1100 px); colgroup 22/20/16/
+  18/24.
+* Tests: the scripted IMAP server now holds folders (`Folder`, `gmail()`),
+  answers SEARCH/FETCH from the EXAMINE-d one and takes an INTERNALDATE per
+  mail. 6 new tests; code_scrape 30.
 
 **2.119.0 - Created date on pulls** (report:
 `history/REDESIGN-2.119.0-REPORT.md`). marko, 2026-12-05: "pridaj do pulls

@@ -3570,6 +3570,9 @@ export interface ScrapeMailboxInput {
 export interface ScrapeMailboxTest {
   folder: string;
   messages: number;
+  /** 2.120.0. Null: the mailbox shows no Spam folder over IMAP. */
+  spamFolder: string | null;
+  spamMessages: number;
 }
 
 export interface ScrapeRequest {
@@ -3579,6 +3582,8 @@ export interface ScrapeRequest {
   beforeCode: string;
   limit: number;
   days: number;
+  /** 2.120.0: read the Spam folder too. */
+  includeSpam: boolean;
 }
 
 export interface FoundCode {
@@ -3593,6 +3598,8 @@ export interface FoundCode {
   receivedAt: string;
   /** How many of the mails read carry this same code. */
   seenIn: number;
+  /** 2.120.0: the mail was in Spam. */
+  inSpam: boolean;
 }
 
 export interface MailWithoutCode {
@@ -3601,13 +3608,22 @@ export interface MailWithoutCode {
   from: string;
   subject: string;
   receivedAt: string;
+  inSpam: boolean;
 }
 
 export interface ScrapeMailboxReport {
   mailbox: string;
+  /** Spam's mails included. */
   lookedAt: number;
   read: number;
   error: string | null;
+  /** 2.120.0: Spam as read - its folder (null when it was not), and how many
+   *  of lookedAt and read were in it. */
+  spamFolder: string | null;
+  spamLookedAt: number;
+  spamRead: number;
+  /** Why Spam was not read, or not all of it, when it was asked for. */
+  spamNote: string | null;
 }
 
 export interface ScrapeOutcome {
@@ -3620,6 +3636,8 @@ export interface ScrapeOutcome {
 export interface ScrapeProgress {
   mailbox: string;
   stage: "connecting" | "searching" | "looking" | "reading";
+  /** 2.120.0: the stage is in Spam. */
+  spam: boolean;
   done: number;
   total: number;
 }
