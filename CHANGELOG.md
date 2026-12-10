@@ -38,9 +38,10 @@ scraper aj na maily v spame“.
   dôvod je v poznámke.
 - Popri tom: stĺpec Received v tabuľke kódov sa pri úzkom okne zalomí,
   namiesto aby prešiel do stĺpca From.
-- `cargo test` code_scrape 30 (6 nových: Spam s ostatnými v jednom poradí,
-  limit cez oba priečinky, vypnutý Spam, schránka bez Spamu, ten istý mail
-  raz, výber priečinka), `npm test` 64, tsc, `npm run build`.
+- `cargo test` 1652 (code_scrape 30, z toho 6 nových: Spam s ostatnými
+  v jednom poradí, limit cez oba priečinky, vypnutý Spam, schránka bez
+  Spamu, ten istý mail raz, výber priečinka), `npm test` 64, tsc,
+  `npm run build`.
 
 ## 2.119.0 - Dátum vytvorenia pri pulloch
 
