@@ -539,9 +539,12 @@ struct ScrapeProgress {
 const EVENT_PROGRESS: &str = "code-scrape-progress";
 
 /// The most mails one scrape reads in a mailbox, and the most whose sender
-/// and subject it looks at to find them.
-const MAX_LIMIT: u32 = 1000;
-const MAX_LOOKED_AT: usize = 25_000;
+/// and subject it looks at to find them. 2.121.0: 5000 to read, asked for
+/// in these words: "pridaj citanie do 5000 mailov" (it was 1000 and 25,000).
+/// 5000 typical presale mails are some hundreds of MB, well inside Gmail's
+/// daily IMAP download allowance (about 2.5 GB).
+const MAX_LIMIT: u32 = 5000;
+const MAX_LOOKED_AT: usize = 100_000;
 const HEADER_BATCH: usize = 250;
 const BODY_BATCH: usize = 20;
 /// The part of a mail read: the text is at its start; what is cut off is
@@ -1843,6 +1846,23 @@ mod tests {
         let today = Utc::now();
         let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 2), today, &|_, _, _, _| {}).await.unwrap();
         assert_eq!(r.codes.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(), vec!["CODE555", "CODE444"]);
+    }
+
+    #[tokio::test]
+    async fn more_than_a_thousand_mails_are_read_up_to_five_thousand() {
+        // 1200 matching mails: past the old cap of 1000, over several header
+        // and body batches.
+        let mails = (1..=1200)
+            .map(|n| stored(n, mail("TM <tm@tm.example>", "a@gmail.com", "Presale code", &format!("Presale code: CODE{n:04}"))))
+            .collect();
+        let (stream, _) = scripted(mails).await;
+        let mut session = login(stream, "a@gmail.com", "right-password").await.unwrap();
+        let r = scrape_session(&mut session, "a@gmail.com", &request("presale", 1100), Utc::now(), &|_, _, _, _| {}).await.unwrap();
+        assert_eq!(r.report.read, 1100);
+        assert_eq!(r.codes.len(), 1100);
+        assert_eq!(r.codes.first().map(|c| c.code.as_str()), Some("CODE1200"), "newest first");
+        assert_eq!(r.codes.last().map(|c| c.code.as_str()), Some("CODE0101"));
+        assert_eq!(MAX_LIMIT, 5000, "the screen offers up to 5000");
     }
 
     #[tokio::test]
